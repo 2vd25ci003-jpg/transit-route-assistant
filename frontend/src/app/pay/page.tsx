@@ -4,12 +4,15 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
 import { BottomNav } from "@/components/BottomNav";
+import { Footer } from "@/components/Footer";
 import { GlassCard } from "@/components/GlassCard";
+import { HelpPopover } from "@/components/HelpPopover";
 import { TopNav } from "@/components/TopNav";
 import { api } from "@/lib/api";
 import { CONFIG } from "@/lib/config";
 import { useI18n } from "@/lib/i18n";
 import { downloadPdfReceipt } from "@/lib/pdfReceipt";
+import { PAY_PROGRESS_LABELS, pickText } from "@/lib/tutorialContent";
 import type {
   FareBreakdown,
   FareConfig,
@@ -26,7 +29,7 @@ function PayContent() {
   const legsParam = searchParams.get("legs");
   const catParam = searchParams.get("category") || "general";
   const paxParam = Math.max(1, Number(searchParams.get("passengers") || "1"));
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   const parsedLegs = useMemo(() => {
     if (!legsParam) return undefined;
@@ -234,14 +237,54 @@ function PayContent() {
       <TopNav />
 
       <main className="max-w-xl mx-auto px-4 pt-6 flex flex-col gap-4">
-        <div>
-          <span className="text-[11px] uppercase tracking-wider text-secondary font-semibold">
-            UPI QR • Hubli-Dharwad
-          </span>
-          <h1 className="text-2xl font-bold text-on-surface mt-0.5">
-            {t("smartFarePass")}
-          </h1>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <span className="text-[11px] uppercase tracking-wider text-secondary font-semibold">
+              UPI QR • Hubli-Dharwad
+            </span>
+            <h1 className="text-2xl font-bold text-on-surface mt-0.5">
+              {t("smartFarePass")}
+            </h1>
+          </div>
+          <HelpPopover topicKey="paymentStatus" />
         </div>
+
+        {/* 3-Step Payment Progress Indicator */}
+        {(() => {
+          const activeStep = !order
+            ? 0
+            : order.status === "CREATED" || order.status === "REJECTED"
+            ? 1
+            : 2;
+          return (
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              {PAY_PROGRESS_LABELS.steps.map((st, idx) => (
+                <div
+                  key={idx}
+                  className={`px-2 py-2 rounded-xl text-center font-semibold border ${
+                    idx <= activeStep
+                      ? "bg-primary/15 border-primary/40 text-primary"
+                      : "bg-surface-container border-white/5 text-on-surface-variant"
+                  }`}
+                >
+                  {pickText(st, locale)}
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+
+        {/* What happens next banner when order is active */}
+        {order && (
+          <div className="p-2.5 rounded-xl bg-surface-container border border-white/10 text-xs text-on-surface-variant">
+            {pickText(
+              PAY_PROGRESS_LABELS.whatNext[
+                order.status as keyof typeof PAY_PROGRESS_LABELS.whatNext
+              ] ?? PAY_PROGRESS_LABELS.whatNext.CREATED,
+              locale
+            )}
+          </div>
+        )}
 
         {payConfig?.payment_mode === "demo" && (
           <div className="p-3 rounded-xl bg-secondary/15 border border-secondary/35 text-xs text-secondary font-semibold">
@@ -469,6 +512,7 @@ function PayContent() {
                 enableTilt={false}
                 className="p-4 flex flex-col items-center gap-3 text-center"
               >
+                <div data-tour="pay-pass-qr" className="flex flex-col items-center gap-3">
                 <h2 className="text-sm font-bold text-on-surface">
                   {t("signedPassTitle")}
                 </h2>
@@ -490,6 +534,7 @@ function PayContent() {
                 <div className="text-[11px] text-on-surface-variant">
                   {order.issued_pass.item_label} • {t("validUntilLabel")}:{" "}
                   {new Date(order.issued_pass.valid_until + "Z").toLocaleString()}
+                </div>
                 </div>
               </GlassCard>
             )}
@@ -517,7 +562,7 @@ function PayContent() {
           </GlassCard>
         ) : (
           <GlassCard enableTilt={false} className="p-4 flex flex-col gap-4">
-            <div className="p-3 rounded-xl bg-surface-container flex items-center justify-between gap-2 text-xs">
+            <div data-tour="pay-qr-panel" className="p-3 rounded-xl bg-surface-container flex items-center justify-between gap-2 text-xs">
               <div>
                 <div className="font-bold text-on-surface">
                   {t("payRealBanner")} {order.payee_name}. {t("demoProjectSuffix")}
@@ -667,6 +712,7 @@ function PayContent() {
         )}
       </main>
 
+      <Footer />
       <BottomNav />
     </div>
   );

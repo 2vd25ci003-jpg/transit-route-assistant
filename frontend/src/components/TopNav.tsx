@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CONFIG } from "@/lib/config";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { dispatchStartTour } from "@/lib/tourSteps";
 
 const NAV_ITEMS: ReadonlyArray<{
   href: string;
@@ -41,7 +42,10 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
         </Link>
 
         {/* Desktop / Laptop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-1 bg-surface-container/80 p-1 rounded-xl border border-white/10">
+        <nav
+          data-tour="nav-map-live"
+          className="hidden md:flex items-center gap-1 bg-surface-container/80 p-1 rounded-xl border border-white/10"
+        >
           {NAV_ITEMS.map((item) => {
             const active =
               item.href === "/"
@@ -66,18 +70,38 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {rightSlot}
+          <button
+            type="button"
+            onClick={() =>
+              dispatchStartTour(
+                pathname.startsWith("/admin") ? "operator" : "passenger"
+              )
+            }
+            aria-label={locale === "kn" ? "ಮಾರ್ಗದರ್ಶಿ ಪ್ರವಾಸ" : "Start Tutorial"}
+            title={locale === "kn" ? "ಮಾರ್ಗದರ್ಶಿ ಪ್ರವಾಸ" : "Tutorial"}
+            className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-surface-container-high text-xs font-semibold text-primary hover:bg-surface-bright flex items-center justify-center gap-1 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[18px]">
+              school
+            </span>
+            <span className="hidden lg:inline">
+              {locale === "kn" ? "ಪ್ರವಾಸ" : "Tutorial"}
+            </span>
+          </button>
           <Link
-            href="/how-it-works"
-            aria-label="How TransitAI works"
-            title={t("howItWorks")}
+            href="/how-to-use"
+            aria-label={locale === "kn" ? "ಬಳಸುವುದು ಹೇಗೆ" : "How to Use"}
+            title={locale === "kn" ? "ಬಳಸುವುದು ಹೇಗೆ" : "How to Use"}
             className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-surface-container-high text-xs font-semibold text-on-surface-variant hover:text-on-surface flex items-center justify-center gap-1 transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]">
-              info
+              help
             </span>
-            <span className="hidden lg:inline">{t("howItWorks")}</span>
+            <span className="hidden xl:inline">
+              {locale === "kn" ? "ಬಳಸುವುದು ಹೇಗೆ" : "How to Use"}
+            </span>
           </Link>
           <button
             type="button"

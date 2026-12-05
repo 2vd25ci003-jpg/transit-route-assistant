@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BottomNav } from "@/components/BottomNav";
+import { Footer } from "@/components/Footer";
 import { GlassCard } from "@/components/GlassCard";
 import { NearbyStopCard } from "@/components/NearbyStopCard";
 import { SearchCard } from "@/components/SearchCard";
@@ -199,6 +200,7 @@ export default function HomePage() {
           <div className="grid grid-cols-4 gap-2">
             <button
               type="button"
+              data-tour="smart-fare-btn"
               onClick={() => router.push("/pay")}
               className="flex flex-col items-center justify-center min-h-[64px] p-2 bg-surface-container/80 backdrop-blur-md border border-white/10 rounded-xl hover:bg-surface-container-high transition-colors text-center"
             >
@@ -431,6 +433,7 @@ export default function HomePage() {
         </div>
       </main>
 
+      <Footer />
       <BottomNav />
     </div>
   );

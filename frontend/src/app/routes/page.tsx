@@ -4,7 +4,9 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BottomNav } from "@/components/BottomNav";
 import { DraggableSheet } from "@/components/DraggableSheet";
+import { Footer } from "@/components/Footer";
 import { GlassCard } from "@/components/GlassCard";
+import { HelpPopover } from "@/components/HelpPopover";
 import { StopTimeline } from "@/components/StopTimeline";
 import { TopNav } from "@/components/TopNav";
 import { TransitMap } from "@/components/TransitMap";
@@ -206,7 +208,10 @@ function RoutesContent() {
               Search Results ({searchResults.length})
             </h2>
             {searchResults.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 bg-surface-container rounded-lg p-0.5 text-[11px]">
+              <div
+                data-tour="route-sort-pills"
+                className="flex flex-wrap items-center gap-1 bg-surface-container rounded-lg p-0.5 text-[11px]"
+              >
                 {(
                   [
                     ["fastest", t("fastest")],
@@ -362,7 +367,10 @@ function RoutesContent() {
                   </div>
 
                   {/* Distance, Fare, Crowding, Next 3 Departures */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-surface-container/70 px-2.5 py-1.5 rounded-lg">
+                  <div
+                    data-tour={idx === 0 ? "route-fare-card" : undefined}
+                    className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-surface-container/70 px-2.5 py-1.5 rounded-lg"
+                  >
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold text-on-surface">
                         {totalKm.toFixed(1)} {t("kmUnit")} • ₹{fareInr}
@@ -405,17 +413,21 @@ function RoutesContent() {
                   {/* Expandable Fare Breakdown & Buy Ticket CTA */}
                   <div className="flex flex-col gap-2 pt-1">
                     <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedBreakdown(isBdOpen ? null : idx)
+                          }
+                          className="text-[11px] font-semibold text-secondary hover:underline"
+                        >
+                          {isBdOpen ? "▾" : "▸"} {t("fareBreakdown")}
+                        </button>
+                        <HelpPopover topicKey="fareBreakdown" />
+                      </div>
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedBreakdown(isBdOpen ? null : idx)
-                        }
-                        className="text-[11px] font-semibold text-secondary hover:underline"
-                      >
-                        {isBdOpen ? "▾" : "▸"} {t("fareBreakdown")}
-                      </button>
-                      <button
-                        type="button"
+                        data-tour={idx === 0 ? "buy-ticket-btn" : undefined}
                         onClick={() => handleBuyTicket(res)}
                         className="min-h-[38px] px-3.5 rounded-xl bg-primary-container text-on-primary-container text-xs font-bold hover:opacity-90"
                       >
@@ -586,6 +598,7 @@ function RoutesContent() {
         <div className="hidden lg:block lg:col-span-5">{detailsPanel}</div>
       </main>
 
+      <Footer />
       <BottomNav />
     </div>
   );

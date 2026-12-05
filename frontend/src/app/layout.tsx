@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { TourController } from "@/components/TourController";
 import { TransitIntro } from "@/components/intro/TransitIntro";
 import { CONFIG } from "@/lib/config";
 import { I18nProvider } from "@/lib/i18n";
@@ -38,6 +39,7 @@ export default function RootLayout({
       <body className="bg-surface text-on-surface min-h-screen antialiased selection:bg-primary-container selection:text-on-primary-container">
         <I18nProvider>
           <TransitIntro />
+          <TourController />
           {children}
         </I18nProvider>
       </body>

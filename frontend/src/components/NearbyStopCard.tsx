@@ -61,6 +61,7 @@ export function NearbyStopCard({
 
         <button
           type="button"
+          data-tour="nearby-star"
           onClick={() => onToggleSave?.(stop.id)}
           aria-label="Save this stop"
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${

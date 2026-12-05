@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { HelpPopover } from "@/components/HelpPopover";
 import { KpiCard } from "@/components/KpiCard";
 import {
   TransitMap,
@@ -9,6 +10,11 @@ import {
 } from "@/components/TransitMap";
 import { api, getStoredAdminKey, setStoredAdminKey } from "@/lib/api";
 import { CONFIG } from "@/lib/config";
+import {
+  dispatchStartTour,
+  isTourDone,
+  TOUR_DONE_OPERATOR_KEY,
+} from "@/lib/tourSteps";
 import type {
   AdminAnalytics,
   BenchmarkResults,
@@ -101,6 +107,9 @@ export default function AdminDashboardPage() {
       setAuthenticated(true);
       setAuthError(null);
       setError(null);
+      if (!isTourDone(TOUR_DONE_OPERATOR_KEY)) {
+        window.setTimeout(() => dispatchStartTour("operator"), 700);
+      }
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load admin analytics";
@@ -570,6 +579,16 @@ export default function AdminDashboardPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => dispatchStartTour("operator")}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container text-primary hover:bg-surface-container-high text-xs font-semibold"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                school
+              </span>
+              <span>Tutorial</span>
+            </button>
+            <button
+              type="button"
               onClick={handleExportCsv}
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high text-xs font-semibold"
             >
@@ -606,7 +625,10 @@ export default function AdminDashboardPage() {
           )}
 
           {/* KPI Grid */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <section
+            data-tour="admin-kpis"
+            className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+          >
             <KpiCard
               label="Average Headway"
               value={analytics ? analytics.avg_headway_min : "—"}
@@ -751,12 +773,18 @@ export default function AdminDashboardPage() {
           {/* Bottom Grid: Forecast vs Actual + OR-Tools Optimizer */}
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Forecast vs Actual */}
-            <div className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-4">
+            <div
+              data-tour="admin-forecast"
+              className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-semibold text-on-surface">
-                    Hourly Demand: Actual vs RF Forecast
-                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-base font-semibold text-on-surface">
+                      Hourly Demand: Actual vs RF Forecast
+                    </h2>
+                    <HelpPopover topicKey="demandForecast" />
+                  </div>
                   <p className="text-xs text-on-surface-variant">
                     Held-out last 10 days (strict 50d/10d chronological split, no target leakage)
                   </p>
@@ -855,12 +883,18 @@ export default function AdminDashboardPage() {
             </div>
 
             {/* Fleet Dispatch Optimizer */}
-            <div className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-4">
+            <div
+              data-tour="admin-optimizer"
+              className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-semibold text-on-surface">
-                    Fleet Dispatch Optimizer (OR-Tools)
-                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-base font-semibold text-on-surface">
+                      Fleet Dispatch Optimizer (OR-Tools)
+                    </h2>
+                    <HelpPopover topicKey="optimizer" />
+                  </div>
                   <p className="text-xs text-on-surface-variant">
                     Compares OR-Tools mTSP against Nearest-Neighbor baseline
                   </p>
@@ -959,9 +993,12 @@ export default function AdminDashboardPage() {
             <div className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-4 border border-white/5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-semibold text-on-surface">
-                    Holding Strategy What-If (Simulated)
-                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-base font-semibold text-on-surface">
+                      Holding Strategy What-If (Simulated)
+                    </h2>
+                    <HelpPopover topicKey="holdingStrategy" />
+                  </div>
                   <p className="text-xs text-on-surface-variant">
                     5-seed headway sample series before vs after holding
                   </p>
@@ -1033,18 +1070,16 @@ export default function AdminDashboardPage() {
             </div>
 
             {/* Bunching Alert Feed */}
-            <div className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5">
+            <div
+              data-tour="admin-bunching"
+              className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5"
+            >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-base font-semibold text-on-surface">
                     Bunching Alert Feed
                   </h2>
-                  <span
-                    title="Rule: Triggered when any trip headway is below 40% of the scheduled 10.0 min headway (< 4.0 min)."
-                    className="material-symbols-outlined text-[16px] text-on-surface-variant cursor-help"
-                  >
-                    info
-                  </span>
+                  <HelpPopover topicKey="bunchingAlerts" />
                 </div>
                 <span className="text-xs font-mono text-tertiary">
                   {analytics?.bunching_alerts ?? 0} total events
@@ -1152,7 +1187,10 @@ export default function AdminDashboardPage() {
             </div>
 
             {/* Simulate Disruption Demo */}
-            <div className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5">
+            <div
+              data-tour="admin-disruption"
+              className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-semibold text-on-surface">
@@ -1224,6 +1262,7 @@ export default function AdminDashboardPage() {
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Pending Payments & Ledger */}
             <div
+              data-tour="admin-payments"
               className={`lg:col-span-8 bg-surface-container-low rounded-xl p-5 flex flex-col gap-4 border ${
                 newPaymentHighlight
                   ? "border-secondary shadow-lg"
@@ -1511,6 +1550,7 @@ export default function AdminDashboardPage() {
 
             {/* Ticket / Pass QR Validator */}
             <form
+              data-tour="admin-validator"
               onSubmit={handleVerifyPass}
               className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5 text-xs"
             >

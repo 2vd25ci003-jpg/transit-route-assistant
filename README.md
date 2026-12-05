@@ -106,3 +106,11 @@ All metrics below were measured on synthetic Hubli-Dharwad data (`data/generate.
 ## Deployment
 - **Backend (Render / Railway)**: Use `backend/Dockerfile` (`PORT` env var supported). Set `DATABASE_URL`, `CORS_ORIGINS`, and `ADMIN_API_KEY` (required in production — never commit or hardcode in frontend).
 - **Frontend (Vercel)**: Root directory `frontend/` with `frontend/vercel.json`. Set `NEXT_PUBLIC_API_URL` in Vercel Project Settings → Environment Variables to your deployed backend URL. Do **not** set `ADMIN_API_KEY` as a `NEXT_PUBLIC_*` variable; operators enter the admin key at sign-in (`X-Admin-Key` header) so it is never exposed in the client bundle.
+
+## Tutorial Screenshots & Optional Demo Clips
+- Regenerate annotated screenshots in `frontend/public/tutorial/` (requires backend on `:8000` and frontend on `:3000`):
+  ```powershell
+  cd frontend
+  npm run tutorial:shots
+  ```
+- Optional looping demo clips: record short muted clips using **Windows Game Bar** (`Win+G`) or **ScreenToGif**, export as `.webm` (e.g. `find-route.webm`, `understand-fare.webm`, `track-live.webm`, `save-favorites.webm`, `buy-ticket.webm`, `use-pass.webm`, `operator-guide.webm`), and place them in `frontend/public/tutorial/`. `/how-to-use` automatically prefers `.webm` clips when present and falls back to the static `.png` screenshots otherwise.

@@ -89,7 +89,10 @@ export function SearchCard({
         </div>
 
         {/* Inputs */}
-        <div className="flex-1 flex flex-col gap-2 min-w-0">
+        <div
+          data-tour="search-inputs"
+          className="flex-1 flex flex-col gap-2 min-w-0"
+        >
           <div className="flex items-center bg-surface-container-lowest/90 border border-white/5 rounded-xl px-3 h-12 shadow-inner">
             <span className="material-symbols-outlined text-primary text-[20px] mr-2">
               my_location
@@ -180,6 +183,7 @@ export function SearchCard({
       {/* Search CTA (44px min height) */}
       <button
         type="button"
+        data-tour="find-routes-btn"
         disabled={fromId === "" || toId === "" || fromId === toId}
         onClick={onSearch}
         className="w-full min-h-[44px] rounded-xl bg-primary-container hover:bg-primary disabled:opacity-40 disabled:cursor-not-allowed text-on-primary-container font-semibold text-sm flex items-center justify-center gap-2 shadow-md transition-all"
