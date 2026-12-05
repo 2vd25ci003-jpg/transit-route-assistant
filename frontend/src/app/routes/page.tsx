@@ -279,6 +279,7 @@ function RoutesContent() {
           <TransitMap
             stops={polylineStops.length > 0 ? polylineStops : stops}
             polylineStops={polylineStops}
+            routeId={selectedDetail?.id ?? null}
             heightClass="h-[320px] lg:h-[600px]"
           />
         </div>

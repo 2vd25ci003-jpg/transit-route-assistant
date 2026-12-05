@@ -222,7 +222,7 @@ export default function AdminDashboardPage() {
               type="password"
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
-              placeholder="transit-admin-dev-key"
+              placeholder="Enter operator admin key"
               className="h-11 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant/40 text-on-surface focus:outline-none focus:border-primary"
             />
           </label>
@@ -329,7 +329,7 @@ export default function AdminDashboardPage() {
             </h1>
             <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container text-xs font-semibold text-primary">
               <span className="h-2 w-2 rounded-full bg-primary animate-ping" />
-              Live Telemetry
+              Simulated Telemetry
             </span>
           </div>
 
@@ -447,11 +447,19 @@ export default function AdminDashboardPage() {
             <div className="lg:col-span-5 bg-surface-container-low rounded-xl p-5 flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-semibold text-on-surface">
-                    Headway Variance by Route
-                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-base font-semibold text-on-surface">
+                      Headway Variance by Route
+                    </h2>
+                    <span
+                      title="Rule: A route is flagged as Bunching if any trip headway drops below 40% of the scheduled 10.0 min target (< 4.0 min)."
+                      className="material-symbols-outlined text-[16px] text-on-surface-variant cursor-help"
+                    >
+                      info
+                    </span>
+                  </div>
                   <p className="text-xs text-on-surface-variant">
-                    Measured from recent simulated & historical trips
+                    Measured from recent simulated &amp; historical trips (Bunching &lt; 4.0m)
                   </p>
                 </div>
               </div>
@@ -516,8 +524,13 @@ export default function AdminDashboardPage() {
                     Hourly Demand: Actual vs RF Forecast
                   </h2>
                   <p className="text-xs text-on-surface-variant">
-                    60-day hourly boarding profile across network stops
+                    Held-out last 10 days (strict 50d/10d chronological split, no target leakage)
                   </p>
+                  {benchmarks && (
+                    <p className="text-[11px] text-primary font-mono mt-0.5">
+                      Test MAE {benchmarks.forecast.rf_mae} / RMSE {benchmarks.forecast.rf_rmse} vs Prev-Week {benchmarks.forecast.baseline_mae} / {benchmarks.forecast.baseline_rmse}
+                    </p>
+                  )}
                 </div>
                 <select
                   aria-label="Select stop for 6h forecast"
@@ -673,12 +686,12 @@ export default function AdminDashboardPage() {
                     </div>
                     <div className="bg-surface-container p-3 rounded-lg">
                       <div className="text-[11px] text-on-surface-variant">
-                        Savings
+                        Distance Saved
                       </div>
-                      <div className="text-lg font-bold text-secondary">
-                        {optResult.savings_pct > 0
-                          ? `-${optResult.savings_pct}%`
-                          : `${optResult.savings_pct}%`}
+                      <div className="text-lg font-bold text-green-400">
+                        {optResult.savings_pct >= 0
+                          ? `${optResult.savings_pct}% shorter`
+                          : `${Math.abs(optResult.savings_pct)}% longer`}
                       </div>
                     </div>
                   </div>
@@ -788,9 +801,17 @@ export default function AdminDashboardPage() {
             {/* Bunching Alert Feed */}
             <div className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-on-surface">
-                  Bunching Alert Feed
-                </h2>
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-base font-semibold text-on-surface">
+                    Bunching Alert Feed
+                  </h2>
+                  <span
+                    title="Rule: Triggered when any trip headway is below 40% of the scheduled 10.0 min headway (< 4.0 min)."
+                    className="material-symbols-outlined text-[16px] text-on-surface-variant cursor-help"
+                  >
+                    info
+                  </span>
+                </div>
                 <span className="text-xs font-mono text-tertiary">
                   {analytics?.bunching_alerts ?? 0} total events
                 </span>
@@ -798,7 +819,7 @@ export default function AdminDashboardPage() {
 
               <div className="flex flex-col gap-2.5 max-h-60 overflow-y-auto">
                 {(analytics?.route_headways ?? [])
-                  .filter((rh) => rh.bunching_events > 0 || rh.headway_std_min > 2.5)
+                  .filter((rh) => rh.bunching_events > 0)
                   .map((rh) => (
                     <div
                       key={`alert-${rh.route_id}`}
@@ -822,7 +843,7 @@ export default function AdminDashboardPage() {
                     </div>
                   ))}
                 {(analytics?.route_headways ?? []).every(
-                  (rh) => rh.bunching_events === 0 && rh.headway_std_min <= 2.5
+                  (rh) => rh.bunching_events === 0
                 ) && (
                   <div className="p-4 rounded-xl bg-surface-container text-xs text-on-surface-variant">
                     No active bunching alerts across monitored routes.
@@ -894,8 +915,10 @@ export default function AdminDashboardPage() {
                       <span>{opt.fleet_size} buses:</span>
                       <span className="font-mono text-on-surface">
                         {opt.ortools_km} km vs {opt.baseline_km} km (
-                        <span className="text-primary">
-                          -{opt.savings_pct}%
+                        <span className="text-green-400 font-semibold">
+                          {opt.savings_pct >= 0
+                            ? `${opt.savings_pct}% shorter`
+                            : `${Math.abs(opt.savings_pct)}% longer`}
                         </span>
                         )
                       </span>

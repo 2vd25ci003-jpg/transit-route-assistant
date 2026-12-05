@@ -23,4 +23,13 @@ CORS_ORIGINS: list[str] = [
     if origin.strip()
 ]
 
-ADMIN_API_KEY: str = os.getenv("ADMIN_API_KEY", "transit-admin-dev-key")
+_IS_PROD: bool = bool(
+    os.getenv("RENDER")
+    or os.getenv("VERCEL")
+    or os.getenv("ENV", "").lower() == "production"
+)
+
+ADMIN_API_KEY: str = os.getenv(
+    "ADMIN_API_KEY",
+    "" if _IS_PROD else "transit-admin-dev-key",
+)

@@ -104,5 +104,5 @@ All metrics below were measured on synthetic Hubli-Dharwad data (`data/generate.
   - p50: `2.46 ms`, p95: `2.86 ms`, max: `4.72 ms` (`< 1000 ms` PASS)
 
 ## Deployment
-- **Backend (Render / Railway)**: Use `backend/Dockerfile` (`PORT` env var supported). Set `DATABASE_URL`, `CORS_ORIGINS`, and `ADMIN_API_KEY`.
-- **Frontend (Vercel)**: Root directory `frontend/` with `frontend/vercel.json`. Set `NEXT_PUBLIC_API_URL` to your deployed backend URL.
+- **Backend (Render / Railway)**: Use `backend/Dockerfile` (`PORT` env var supported). Set `DATABASE_URL`, `CORS_ORIGINS`, and `ADMIN_API_KEY` (required in production — never commit or hardcode in frontend).
+- **Frontend (Vercel)**: Root directory `frontend/` with `frontend/vercel.json`. Set `NEXT_PUBLIC_API_URL` in Vercel Project Settings → Environment Variables to your deployed backend URL. Do **not** set `ADMIN_API_KEY` as a `NEXT_PUBLIC_*` variable; operators enter the admin key at sign-in (`X-Admin-Key` header) so it is never exposed in the client bundle.

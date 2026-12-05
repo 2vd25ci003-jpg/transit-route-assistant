@@ -80,6 +80,8 @@ def test_buses_move_by_distance_and_speed(sim_db):
     etas = engine.compute_etas_for_stop(final_stop_id)
     assert len(etas) >= 1
     assert all(e["simulated"] is True and e["eta_minutes"] > 0 for e in etas)
+    eta_vals = [e["eta_minutes"] for e in etas]
+    assert eta_vals == sorted(eta_vals)
 
 
 def test_holding_strategy_reduces_headway_variance(sim_db):

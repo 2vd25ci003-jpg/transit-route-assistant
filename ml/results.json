@@ -1,35 +1,35 @@
 {
-  "generated_at": "2026-11-25 11:41 UTC",
+  "generated_at": "2026-12-05 12:56 UTC",
   "synthetic_data_note": "All metrics are measured on synthetic Hubli-Dharwad data (data/generate.py) and simulated bus runs.",
   "forecast": {
-    "baseline_mae": 7.54,
-    "baseline_rmse": 11.68,
-    "rf_mae": 6.44,
-    "rf_rmse": 9.96,
-    "mae_improvement_pct": 14.6,
-    "rmse_improvement_pct": 14.7
+    "baseline_mae": 3.92,
+    "baseline_rmse": 6.06,
+    "rf_mae": 3.44,
+    "rf_rmse": 5.28,
+    "mae_improvement_pct": 12.2,
+    "rmse_improvement_pct": 12.9
   },
   "optimizer": [
     {
       "fleet_size": 2,
       "num_stops": 15,
-      "ortools_km": 69.824,
-      "baseline_km": 73.708,
-      "savings_pct": 5.27
+      "ortools_km": 69.707,
+      "baseline_km": 73.707,
+      "savings_pct": 5.43
     },
     {
       "fleet_size": 3,
       "num_stops": 15,
-      "ortools_km": 69.824,
-      "baseline_km": 105.007,
-      "savings_pct": 33.51
+      "ortools_km": 73.847,
+      "baseline_km": 105.004,
+      "savings_pct": 29.67
     },
     {
       "fleet_size": 4,
       "num_stops": 15,
-      "ortools_km": 69.824,
+      "ortools_km": 81.793,
       "baseline_km": 137.219,
-      "savings_pct": 49.11
+      "savings_pct": 40.39
     }
   ],
   "bunching": {
@@ -107,9 +107,9 @@
   },
   "route_search_latency": {
     "samples": 60,
-    "p50_ms": 2.46,
-    "p95_ms": 2.86,
-    "max_ms": 4.72,
+    "p50_ms": 10.9,
+    "p95_ms": 13.67,
+    "max_ms": 25.67,
     "under_1s": true
   }
 }

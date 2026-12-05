@@ -56,6 +56,9 @@ export interface EtaItem {
   route_name: string;
   trip_id: number;
   eta_minutes: number;
+  eta_uncertainty_min?: number;
+  bunched?: boolean;
+  simulated?: boolean;
 }
 
 export interface Vehicle {

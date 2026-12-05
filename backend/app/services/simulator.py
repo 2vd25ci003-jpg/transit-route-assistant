@@ -193,6 +193,7 @@ class TransitSimulationEngine:
         headway_minutes: float = DEFAULT_HEADWAY_MINUTES,
         base_speed_kmh: float = DEFAULT_BASE_SPEED_KMH,
         holding: bool = False,
+        loop_on_finish: bool = False,
         seed: int = 42,
     ) -> None:
         self.geometries: dict[int, RouteGeometry] = {
@@ -204,6 +205,7 @@ class TransitSimulationEngine:
         self.headway_minutes = headway_minutes
         self.base_speed_kmh = base_speed_kmh
         self.holding = holding
+        self.loop_on_finish = loop_on_finish
         self.rng = random.Random(seed)
         self.buses: list[SimBus] = []
         self._init_buses()
@@ -326,8 +328,8 @@ class TransitSimulationEngine:
                     bus.stop_arrivals[stop_idx] = self.current_time
 
                 if stop_idx >= len(g.stops) - 1:
-                    if g.is_circular:
-                        # Loop back to stop 0
+                    if g.is_circular or self.loop_on_finish:
+                        # Loop back to stop 0 for continuous service
                         bus.current_seg = 0
                         bus.seg_progress_km = 0.0
                     else:
@@ -373,59 +375,126 @@ class TransitSimulationEngine:
         ]
 
     def compute_etas_for_stop(self, stop_id: int) -> list[dict]:
-        """Compute ETA in minutes from remaining distance, speed, and stop dwell."""
+        """Compute ETA in minutes from remaining distance, smoothed speed, and dwell."""
         etas: list[dict] = []
         for bus in self.buses:
-            if not bus.started or bus.finished:
+            if bus.finished:
                 continue
             g = self.geometries.get(bus.route_id)
             if g is None:
                 continue
 
-            # Find target stop index ahead of bus
             target_indices = [
                 i for i, s in enumerate(g.stops) if s.stop_id == stop_id
             ]
             if not target_indices:
                 continue
 
-            for target_idx in target_indices:
-                if target_idx <= bus.current_seg:
-                    continue
+            eff_speed = max(
+                MIN_SPEED_KMH,
+                0.3 * bus.speed_kmh + 0.7 * self.base_speed_kmh,
+            )
 
-                # Remaining distance on current segment + subsequent segments
+            # Unstarted bus: wait until departure + travel from stop 0 to first target_idx
+            if not bus.started:
+                target_idx = target_indices[0]
+                wait_min = max(
+                    0.0, (bus.depart_time - self.current_time).total_seconds() / 60.0
+                )
+                rem_km = g.cum_km[target_idx]
+                dwell_s = sum(
+                    BASE_DWELL_SECONDS
+                    + DWELL_SECONDS_PER_BOARDING * g.stops[i].avg_boardings
+                    for i in range(0, target_idx)
+                )
+                eta_min = round(wait_min + (rem_km / eff_speed) * 60.0 + dwell_s / 60.0, 1)
+                etas.append({
+                    "route_id": bus.route_id,
+                    "route_name": bus.route_name,
+                    "trip_id": bus.trip_id,
+                    "eta_minutes": eta_min,
+                    "eta_uncertainty_min": max(1.0, min(5.0, round(eta_min * 0.15, 1))),
+                    "bunched": False,
+                    "simulated": True,
+                })
+                continue
+
+            # Started bus: check direct ahead stop first, then wrap-around if looping
+            ahead_idx = next(
+                (idx for idx in target_indices if idx > bus.current_seg), None
+            )
+            if ahead_idx is not None:
                 rem_km = max(
                     0.0, g.segment_km[bus.current_seg] - bus.seg_progress_km
                 )
-                for seg_i in range(bus.current_seg + 1, target_idx):
+                for seg_i in range(bus.current_seg + 1, ahead_idx):
                     rem_km += g.segment_km[seg_i]
-
-                eff_speed = max(MIN_SPEED_KMH, bus.speed_kmh)
-                travel_min = (rem_km / eff_speed) * 60.0
-
-                # Intermediate stop dwell + remaining current dwell/stall
-                dwell_s = bus.dwell_remaining_s + bus.stall_remaining_s
-                for stop_i in range(bus.current_seg + 1, target_idx):
-                    dwell_s += (
-                        BASE_DWELL_SECONDS
-                        + DWELL_SECONDS_PER_BOARDING
-                        * g.stops[stop_i].avg_boardings
-                    )
-
-                eta_min = round(travel_min + (dwell_s / 60.0), 1)
-                etas.append(
-                    {
-                        "route_id": bus.route_id,
-                        "route_name": bus.route_name,
-                        "trip_id": bus.trip_id,
-                        "eta_minutes": eta_min,
-                        "simulated": True,
-                    }
+                stop_range = range(bus.current_seg + 1, ahead_idx)
+            elif g.is_circular or self.loop_on_finish:
+                # Wrap around to stop 0 and continue to first target_idx
+                wrap_target = target_indices[0]
+                rem_km = max(
+                    0.0, g.segment_km[bus.current_seg] - bus.seg_progress_km
                 )
-                break
+                for seg_i in range(bus.current_seg + 1, len(g.segment_km)):
+                    rem_km += g.segment_km[seg_i]
+                for seg_i in range(0, wrap_target):
+                    rem_km += g.segment_km[seg_i]
+                stop_range = list(range(bus.current_seg + 1, len(g.stops) - 1)) + list(
+                    range(0, wrap_target)
+                )
+            else:
+                continue
 
-        etas.sort(key=lambda e: e["eta_minutes"])
-        return etas[:5]
+            travel_min = (rem_km / eff_speed) * 60.0
+            dwell_s = bus.dwell_remaining_s + bus.stall_remaining_s
+            for stop_i in stop_range:
+                dwell_s += (
+                    BASE_DWELL_SECONDS
+                    + DWELL_SECONDS_PER_BOARDING * g.stops[stop_i].avg_boardings
+                )
+
+            eta_min = round(max(0.5, travel_min + (dwell_s / 60.0)), 1)
+            etas.append({
+                "route_id": bus.route_id,
+                "route_name": bus.route_name,
+                "trip_id": bus.trip_id,
+                "eta_minutes": eta_min,
+                "eta_uncertainty_min": max(1.0, min(5.0, round(eta_min * 0.15, 1))),
+                "bunched": False,
+                "simulated": True,
+            })
+
+        # Sort ascending and tag bunched arrivals on the same route (< 40% of target headway)
+        etas.sort(key=lambda e: (e["eta_minutes"], e["trip_id"]))
+        bunching_gap = self.headway_minutes * 0.4
+        last_eta_by_route: dict[int, float] = {}
+        for e in etas:
+            rid = e["route_id"]
+            if rid in last_eta_by_route:
+                gap = e["eta_minutes"] - last_eta_by_route[rid]
+                if gap < bunching_gap:
+                    e["bunched"] = True
+                # Avoid identical rounded ETAs for distinct unbunched trips
+                if e["eta_minutes"] == last_eta_by_route[rid] and not e["bunched"]:
+                    e["eta_minutes"] = round(e["eta_minutes"] + 0.5, 1)
+            last_eta_by_route[rid] = e["eta_minutes"]
+
+        # Ensure at least the next arriving bus per route is included, up to 6 total
+        selected: list[dict] = []
+        seen_routes: set[int] = set()
+        for e in etas:
+            if e["route_id"] not in seen_routes:
+                selected.append(e)
+                seen_routes.add(e["route_id"])
+        for e in etas:
+            if len(selected) >= 6:
+                break
+            if e not in selected:
+                selected.append(e)
+
+        selected.sort(key=lambda e: (e["eta_minutes"], e["trip_id"]))
+        return selected
 
     def compute_headway_metrics(self) -> tuple[float, float, int, list[float]]:
         """Compute (mean_min, std_min, bunching_count, headways_min) across routes."""
@@ -544,10 +613,11 @@ class RealtimeSimulatorManager:
             buses_per_route=DEFAULT_BUSES_PER_ROUTE,
             headway_minutes=DEFAULT_HEADWAY_MINUTES,
             holding=holding,
+            loop_on_finish=True,
             seed=42,
         )
-        # Warm up 12 minutes (48 ticks of 15s) so multiple buses are active immediately
-        for _ in range(48):
+        # Warm up 22 minutes (88 ticks of 15s) so all buses are active and circulating
+        for _ in range(88):
             self.engine.step(dt_seconds=15.0)
 
     async def start_loop(self, db_factory) -> None:

@@ -104,23 +104,18 @@ def time_split(
     baseline: np.ndarray,
     timestamps: list[datetime],
 ) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    """Split chronologically into train (70%), val (15%), test (15%)."""
+    """Split chronologically into train (first ~50 days) and held-out test (last 10 days)."""
     unique_days = sorted({ts.date() for ts in timestamps})
     n_days = len(unique_days)
-    train_end_idx = int(n_days * 0.70)
-    val_end_idx = int(n_days * 0.85)
-
-    train_cutoff = unique_days[train_end_idx]
-    val_cutoff = unique_days[val_end_idx]
+    test_days = 10 if n_days > 15 else max(1, n_days // 5)
+    test_cutoff = unique_days[n_days - test_days]
 
     dates = np.array([ts.date() for ts in timestamps])
-    train_mask = dates < train_cutoff
-    val_mask = (dates >= train_cutoff) & (dates < val_cutoff)
-    test_mask = dates >= val_cutoff
+    train_mask = dates < test_cutoff
+    test_mask = dates >= test_cutoff
 
     return {
         "train": (X[train_mask], y[train_mask], baseline[train_mask]),
-        "val": (X[val_mask], y[val_mask], baseline[val_mask]),
         "test": (X[test_mask], y[test_mask], baseline[test_mask]),
     }
 
@@ -142,7 +137,6 @@ def train_and_evaluate() -> dict:
     splits = time_split(X, y, baseline, timestamps)
 
     X_train, y_train, _ = splits["train"]
-    X_val, y_val, base_val = splits["val"]
     X_test, y_test, base_test = splits["test"]
 
     model = RandomForestRegressor(
@@ -154,11 +148,7 @@ def train_and_evaluate() -> dict:
     )
     model.fit(X_train, y_train)
 
-    val_pred = model.predict(X_val)
     test_pred = model.predict(X_test)
-
-    val_mae, val_rmse = evaluate(y_val, val_pred)
-    base_val_mae, base_val_rmse = evaluate(y_val, base_val)
 
     test_mae, test_rmse = evaluate(y_test, test_pred)
     base_test_mae, base_test_rmse = evaluate(y_test, base_test)
@@ -175,14 +165,8 @@ def train_and_evaluate() -> dict:
 - **Model**: `RandomForestRegressor(n_estimators=120, max_depth=12, min_samples_leaf=3, random_state={RANDOM_SEED})`
 - **Features**: `{", ".join(FEATURE_COLS)}`
 - **Baseline**: Naive previous-week same-hour same-stop boarding count (`lag_7d`)
-- **Split**: Time-based chronological split — Train: {len(X_train)} rows, Val: {len(X_val)} rows, Test: {len(X_test)} rows
+- **Split**: Strict chronological split (no shuffling, no target leakage) — Train: {len(X_train)} rows, Held-out Test (last 10 days): {len(X_test)} rows
 - **Saved Model**: `ml/models/forecast_rf.joblib`
-
-## Validation Metrics
-| Model | MAE | RMSE |
-| :--- | ---: | ---: |
-| Naive Baseline (Prev Week) | {base_val_mae:.2f} | {base_val_rmse:.2f} |
-| Random Forest | {val_mae:.2f} | {val_rmse:.2f} |
 
 ## Test Metrics
 | Model | MAE | RMSE |
@@ -198,12 +182,7 @@ def train_and_evaluate() -> dict:
 
     return {
         "train_rows": len(X_train),
-        "val_rows": len(X_val),
         "test_rows": len(X_test),
-        "val_mae": val_mae,
-        "val_rmse": val_rmse,
-        "base_val_mae": base_val_mae,
-        "base_val_rmse": base_val_rmse,
         "test_mae": test_mae,
         "test_rmse": test_rmse,
         "base_test_mae": base_test_mae,

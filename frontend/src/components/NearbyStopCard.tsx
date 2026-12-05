@@ -22,6 +22,10 @@ export function NearbyStopCard({
 }: NearbyStopCardProps) {
   const { t } = useI18n();
   const walkMin = Math.max(1, Math.round(stop.distance_m / 75));
+  const distLabel =
+    stop.distance_m >= 1000
+      ? `${(stop.distance_m / 1000).toFixed(1)} km ${t("away")}`
+      : `${Math.round(stop.distance_m)}m ${t("away")}`;
 
   return (
     <GlassCard className="p-4 flex flex-col gap-3">
@@ -38,13 +42,15 @@ export function NearbyStopCard({
             <span className="material-symbols-outlined text-[15px] text-primary">
               directions_walk
             </span>
-            <span>
-              {Math.round(stop.distance_m)}m {t("away")}
-            </span>
-            <span>•</span>
-            <span>
-              ~{walkMin} {t("minWalk")}
-            </span>
+            <span>{distLabel}</span>
+            {walkMin <= 25 && (
+              <>
+                <span>•</span>
+                <span>
+                  ~{walkMin} {t("minWalk")}
+                </span>
+              </>
+            )}
           </div>
         </button>
 
@@ -103,6 +109,11 @@ export function NearbyStopCard({
                       >
                         {t("crowding")}: {crowding}
                       </span>
+                      {eta.bunched && (
+                        <span className="px-1.5 py-0.5 rounded font-semibold bg-tertiary/20 text-tertiary">
+                          Bunched
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -114,13 +125,18 @@ export function NearbyStopCard({
                       <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
                     </span>
                     <span className="text-[10px] uppercase font-bold tracking-tight">
-                      Live
+                      Sim
                     </span>
                   </div>
                   <span className="text-2xl font-extrabold text-primary leading-none mt-1">
                     {Math.round(eta.eta_minutes)}{" "}
                     <span className="text-xs font-semibold uppercase">min</span>
                   </span>
+                  {eta.eta_uncertainty_min != null && (
+                    <span className="text-[10px] text-on-surface-variant font-mono">
+                      ±{Math.round(eta.eta_uncertainty_min)}m
+                    </span>
+                  )}
                 </div>
               </div>
             );

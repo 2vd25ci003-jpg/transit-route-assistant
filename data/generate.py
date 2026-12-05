@@ -80,8 +80,8 @@ STOPS_DATA: list[tuple[str, float, float, float]] = [
 ROUTES_DATA: list[tuple[str, list[int]]] = [
     ("Route 1 – Dharwad-Hubli Trunk",       # 8 stops across the twin cities
      [0, 1, 2, 6, 7, 8, 10, 9]),
-    ("Route 2 – Hubli City Circular",        # 6 stops looping inside Hubli
-     [9, 11, 12, 13, 14, 10]),
+    ("Route 2 – Hubli City Circular",        # 6-stop loop returning to Hubli Old Bus Stand
+     [9, 11, 12, 13, 14, 10, 9]),
     ("Route 3 – Dharwad Local",              # 5 stops inside Dharwad
      [0, 3, 4, 5, 1]),
 ]

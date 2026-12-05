@@ -57,30 +57,34 @@ def build_distance_matrix_m(stops: list[StopPoint]) -> list[list[int]]:
     return matrix
 
 
-def _route_distance_km(stops: list[StopPoint], order: list[int]) -> float:
-    """Total closed-loop distance in km for a list of stop indices."""
+def _route_distance_km_from_matrix(
+    dist_matrix: list[list[int]], order: list[int]
+) -> float:
+    """Total closed-loop distance in km using the shared integer-metre distance matrix."""
     if len(order) <= 1:
         return 0.0
-    total = 0.0
-    for i in range(len(order) - 1):
-        a, b = stops[order[i]], stops[order[i + 1]]
-        total += haversine_km(a.lat, a.lng, b.lat, b.lng)
-    return total
+    total_m = sum(dist_matrix[order[i]][order[i + 1]] for i in range(len(order) - 1))
+    return total_m / 1000.0
 
 
 def solve_nearest_neighbor(
     stops: list[StopPoint],
     fleet_size: int,
     depot_idx: int = 0,
+    dist_matrix: list[list[int]] | None = None,
 ) -> tuple[list[list[int]], float]:
     """Greedy nearest-neighbor baseline split evenly across *fleet_size* vehicles.
 
-    Each vehicle starts and ends at *depot_idx*.
+    Each vehicle starts and ends at *depot_idx* and uses the same distance matrix
+    as OR-Tools for a fair comparison.
     Returns (list of index-lists per vehicle, total distance in km).
     """
     n = len(stops)
     if n <= 1:
         return ([[depot_idx] for _ in range(fleet_size)], 0.0)
+
+    if dist_matrix is None:
+        dist_matrix = build_distance_matrix_m(stops)
 
     unvisited = {i for i in range(n) if i != depot_idx}
     routes: list[list[int]] = [[depot_idx] for _ in range(fleet_size)]
@@ -93,9 +97,7 @@ def solve_nearest_neighbor(
             curr = routes[v][-1]
             nxt = min(
                 unvisited,
-                key=lambda j: haversine_km(
-                    stops[curr].lat, stops[curr].lng, stops[j].lat, stops[j].lng
-                ),
+                key=lambda j: (dist_matrix[curr][j], j),
             )
             routes[v].append(nxt)
             unvisited.remove(nxt)
@@ -104,7 +106,7 @@ def solve_nearest_neighbor(
     for r in routes:
         if len(r) > 1:
             r.append(depot_idx)
-        total_km += _route_distance_km(stops, r)
+        total_km += _route_distance_km_from_matrix(dist_matrix, r)
 
     return routes, round(total_km, 3)
 
@@ -114,13 +116,17 @@ def solve_ortools(
     fleet_size: int,
     depot_idx: int = 0,
     time_limit_s: int = 3,
+    dist_matrix: list[list[int]] | None = None,
 ) -> tuple[list[list[int]], float]:
-    """Solve mTSP using Google OR-Tools with balanced distance span."""
+    """Solve balanced mTSP using Google OR-Tools with span & stop-balance constraints."""
     n = len(stops)
     if n <= 1:
         return ([[depot_idx] for _ in range(fleet_size)], 0.0)
 
-    dist_matrix = build_distance_matrix_m(stops)
+    if dist_matrix is None:
+        dist_matrix = build_distance_matrix_m(stops)
+
+    effective_fleet = min(fleet_size, n - 1)
     manager = pywrapcp.RoutingIndexManager(n, fleet_size, depot_idx)
     routing = pywrapcp.RoutingModel(manager)
 
@@ -132,7 +138,7 @@ def solve_ortools(
     transit_callback_index = routing.RegisterTransitCallback(distance_callback)
     routing.SetArcCostEvaluatorOfAllVehicles(transit_callback_index)
 
-    # Encourage balanced routes across the fleet
+    # Distance dimension with global span cost to balance route lengths across buses
     max_dist_m = sum(max(row) for row in dist_matrix) + 1000
     routing.AddDimension(
         transit_callback_index,
@@ -143,6 +149,28 @@ def solve_ortools(
     )
     distance_dimension = routing.GetDimensionOrDie("Distance")
     distance_dimension.SetGlobalSpanCostCoefficient(100)
+
+    # Stop-count dimension so every active vehicle serves a balanced share of stops
+    def stop_count_callback(from_index: int) -> int:
+        from_node = manager.IndexToNode(from_index)
+        return 0 if from_node == depot_idx else 1
+
+    count_callback_index = routing.RegisterUnaryTransitCallback(stop_count_callback)
+    non_depot_count = n - 1
+    min_stops_per_bus = max(1, non_depot_count // effective_fleet)
+    max_stops_per_bus = math.ceil(non_depot_count / effective_fleet) + 1
+
+    routing.AddDimension(
+        count_callback_index,
+        0,
+        max_stops_per_bus,
+        True,
+        "StopCount",
+    )
+    count_dimension = routing.GetDimensionOrDie("StopCount")
+    for v in range(effective_fleet):
+        end_idx = routing.End(v)
+        count_dimension.CumulVar(end_idx).SetMin(min_stops_per_bus)
 
     search_params = pywrapcp.DefaultRoutingSearchParameters()
     search_params.first_solution_strategy = (
@@ -155,7 +183,7 @@ def solve_ortools(
 
     solution = routing.SolveWithParameters(search_params)
     if solution is None:
-        return solve_nearest_neighbor(stops, fleet_size, depot_idx)
+        return solve_nearest_neighbor(stops, fleet_size, depot_idx, dist_matrix)
 
     routes: list[list[int]] = []
     total_km = 0.0
@@ -170,7 +198,7 @@ def solve_ortools(
         if len(route) == 2 and route[0] == route[1]:
             route = [route[0]]
         routes.append(route)
-        total_km += _route_distance_km(stops, route)
+        total_km += _route_distance_km_from_matrix(dist_matrix, route)
 
     return routes, round(total_km, 3)
 
@@ -198,10 +226,10 @@ def optimize_dispatch(
                 depot_idx = idx
                 break
 
-    _, baseline_km = solve_nearest_neighbor(stops, fleet_size, depot_idx)
-    or_routes, or_km = solve_ortools(stops, fleet_size, depot_idx)
+    dist_matrix = build_distance_matrix_m(stops)
+    _, baseline_km = solve_nearest_neighbor(stops, fleet_size, depot_idx, dist_matrix)
+    or_routes, or_km = solve_ortools(stops, fleet_size, depot_idx, dist_matrix=dist_matrix)
 
-    # If OR-Tools produced worse or equal distance on tiny instances, still report real numbers
     savings_pct = (
         round(((baseline_km - or_km) / baseline_km) * 100.0, 2)
         if baseline_km > 0
@@ -210,7 +238,7 @@ def optimize_dispatch(
 
     formatted_routes = []
     for v_idx, order in enumerate(or_routes, start=1):
-        dist = round(_route_distance_km(stops, order), 3)
+        dist = round(_route_distance_km_from_matrix(dist_matrix, order), 3)
         formatted_routes.append({
             "vehicle_id": v_idx,
             "stop_ids": [stops[i].id for i in order],

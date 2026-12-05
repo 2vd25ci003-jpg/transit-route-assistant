@@ -106,6 +106,8 @@ class EtaOut(BaseModel):
     route_name: str
     trip_id: int
     eta_minutes: float
+    eta_uncertainty_min: float = 1.0
+    bunched: bool = False
     simulated: bool = False
 
 

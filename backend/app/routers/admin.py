@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import statistics
+from collections import defaultdict, deque
 from datetime import timedelta
 from pathlib import Path
+import time
 
 import numpy as np
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import extract, func
 from sqlalchemy.orm import Session
 
@@ -29,11 +31,37 @@ from app.services.simulator import (
     run_bunching_experiment,
 )
 
+_RATE_LIMIT_WINDOW_S = 60.0
+_RATE_LIMIT_MAX_REQUESTS = 60
+_admin_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _check_admin_rate_limit(request: Request) -> None:
+    """Basic sliding-window rate limiter on admin endpoints."""
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    bucket = _admin_rate_buckets[client_ip]
+    while bucket and (now - bucket[0]) > _RATE_LIMIT_WINDOW_S:
+        bucket.popleft()
+    if len(bucket) >= _RATE_LIMIT_MAX_REQUESTS:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many admin requests. Please retry shortly.",
+        )
+    bucket.append(now)
+
 
 def verify_admin_key(
+    request: Request,
     x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
 ) -> str:
     """Validate the X-Admin-Key header against ADMIN_API_KEY."""
+    _check_admin_rate_limit(request)
+    if not ADMIN_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Admin API key is not configured on the server",
+        )
     if not x_admin_key:
         raise HTTPException(status_code=401, detail="Missing X-Admin-Key header")
     if x_admin_key != ADMIN_API_KEY:
@@ -48,7 +76,8 @@ router = APIRouter(
 )
 
 _TARGET_HEADWAY_MIN = 10.0
-_BUNCHING_THRESHOLD_MIN = 4.0
+_BUNCHING_HEADWAY_RATIO = 0.40
+_BUNCHING_THRESHOLD_MIN = _TARGET_HEADWAY_MIN * _BUNCHING_HEADWAY_RATIO  # 4.0 min
 
 
 @router.get("/analytics", response_model=AdminAnalyticsOut)
@@ -181,7 +210,8 @@ def get_admin_analytics(db: Session = Depends(get_db)) -> AdminAnalyticsOut:
         std_hw = statistics.stdev(headways) if len(headways) > 1 else 0.0
         all_headways.extend(headways)
         total_bunching_alerts += bunching_count
-        status = "bunching" if bunching_count > 0 or std_hw > 2.5 else "nominal"
+        # Consistent single rule: headway < 40% of scheduled headway (< 4.0 min)
+        status = "bunching" if bunching_count > 0 else "nominal"
         route_headways.append(
             RouteHeadwayOut(
                 route_id=r.id,
@@ -194,28 +224,68 @@ def get_admin_analytics(db: Session = Depends(get_db)) -> AdminAnalyticsOut:
             )
         )
 
-    # Hourly demand series from grouped SQL averages
+    # Hourly demand series: evaluate RF on held-out test window using lag_7d (no target leakage)
     hourly_demand_series: list[HourlyDemandPoint] = []
     model = _get_model()
-    for h in sorted(by_hour_all.keys()):
-        actual_avg = float(np.mean(by_hour_all[h]))
-        if model is not None and stops:
-            features = np.array(
-                [[float(s.id), float(h), 2.0, 0.0, actual_avg] for s in stops],
-                dtype=float,
-            )
-            forecast_avg = float(np.mean(np.maximum(0.0, model.predict(features))))
-        else:
-            forecast_avg = actual_avg
-
-        hourly_demand_series.append(
-            HourlyDemandPoint(
-                hour=h,
-                label=f"{h:02d}:00",
-                actual_avg=round(actual_avg, 1),
-                forecast_avg=round(forecast_avg, 1),
-            )
+    max_ts = db.query(func.max(Boarding.ts)).scalar()
+    if model is not None and max_ts is not None:
+        test_start = max_ts - timedelta(days=10)
+        all_boardings = (
+            db.query(Boarding.stop_id, Boarding.ts, Boarding.count)
+            .filter(Boarding.ts >= test_start - timedelta(days=7))
+            .all()
         )
+        lookup: dict[tuple[int, object], int] = {
+            (r.stop_id, r.ts): r.count for r in all_boardings
+        }
+        test_actual_by_hr: dict[int, list[float]] = {}
+        test_pred_rows: list[tuple[int, list[float]]] = []
+        for r in all_boardings:
+            if r.ts < test_start:
+                continue
+            lag_7d = lookup.get((r.stop_id, r.ts - timedelta(days=7)))
+            if lag_7d is None:
+                continue
+            hr = r.ts.hour
+            test_actual_by_hr.setdefault(hr, []).append(float(r.count))
+            test_pred_rows.append((
+                hr,
+                [
+                    float(r.stop_id),
+                    float(hr),
+                    float(r.ts.weekday()),
+                    1.0 if r.ts.weekday() >= 5 else 0.0,
+                    float(lag_7d),
+                ],
+            ))
+
+        if test_pred_rows:
+            X_test_rows = np.array([row[1] for row in test_pred_rows], dtype=float)
+            preds = np.maximum(0.0, model.predict(X_test_rows))
+            test_pred_by_hr: dict[int, list[float]] = {}
+            for (hr, _), pred_val in zip(test_pred_rows, preds):
+                test_pred_by_hr.setdefault(hr, []).append(float(pred_val))
+            for h in sorted(test_actual_by_hr.keys()):
+                hourly_demand_series.append(
+                    HourlyDemandPoint(
+                        hour=h,
+                        label=f"{h:02d}:00",
+                        actual_avg=round(float(np.mean(test_actual_by_hr[h])), 1),
+                        forecast_avg=round(float(np.mean(test_pred_by_hr[h])), 1),
+                    )
+                )
+
+    if not hourly_demand_series:
+        for h in sorted(by_hour_all.keys()):
+            actual_avg = float(np.mean(by_hour_all[h]))
+            hourly_demand_series.append(
+                HourlyDemandPoint(
+                    hour=h,
+                    label=f"{h:02d}:00",
+                    actual_avg=round(actual_avg, 1),
+                    forecast_avg=round(actual_avg, 1),
+                )
+            )
 
     overall_avg_hw = (
         round(statistics.mean(all_headways), 1)

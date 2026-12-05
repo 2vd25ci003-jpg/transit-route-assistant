@@ -27,35 +27,89 @@ export function setStoredAdminKey(key: string): void {
   }
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${CONFIG.apiUrl}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...init?.headers,
-    },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const errBody = (await res.json()) as { error?: string };
-      if (errBody.error) message = errBody.error;
-    } catch {
-      // ignore non-JSON error
-    }
-    throw new Error(message);
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+function readCache<T>(key: string): T | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts: number; data: T };
+    if (Date.now() - parsed.ts > CACHE_TTL_MS) return null;
+    return parsed.data;
+  } catch {
+    return null;
   }
-  return (await res.json()) as T;
+}
+
+function writeCache<T>(key: string, data: T): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  retries = 2
+): Promise<T> {
+  const delays = [600, 1500];
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(`${CONFIG.apiUrl}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          ...init?.headers,
+        },
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        let message = `Request failed (${res.status})`;
+        try {
+          const errBody = (await res.json()) as { error?: string };
+          if (errBody.error) message = errBody.error;
+        } catch {
+          // ignore non-JSON error
+        }
+        // Retry on 502/503/504 cold-start gateway errors
+        if (attempt < retries && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          await new Promise((r) => setTimeout(r, delays[attempt] ?? 1500));
+          continue;
+        }
+        throw new Error(message);
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error("Network error");
+      if (attempt < retries && (err instanceof TypeError || lastError.message.includes("fetch"))) {
+        await new Promise((r) => setTimeout(r, delays[attempt] ?? 1500));
+        continue;
+      }
+      throw lastError;
+    }
+  }
+  throw lastError ?? new Error("Request failed");
 }
 
 export const api = {
-  getStops: (): Promise<Stop[]> => apiFetch<Stop[]>("/stops"),
+  getStops: async (): Promise<Stop[]> => {
+    const cached = readCache<Stop[]>("transit_cache_stops");
+    if (cached && cached.length > 0) return cached;
+    const data = await apiFetch<Stop[]>("/stops");
+    writeCache("transit_cache_stops", data);
+    return data;
+  },
 
   getNearbyStops: (
     lat: number,
     lng: number,
-    radiusM = 5000
+    radiusM = 1500
   ): Promise<NearbyStop[]> =>
     apiFetch<NearbyStop[]>(
       `/stops/nearby?lat=${lat}&lng=${lng}&radius_m=${radiusM}`
@@ -64,7 +118,13 @@ export const api = {
   getStopEta: (stopId: number): Promise<EtaItem[]> =>
     apiFetch<EtaItem[]>(`/stops/${stopId}/eta`),
 
-  getRoutes: (): Promise<Route[]> => apiFetch<Route[]>("/routes"),
+  getRoutes: async (): Promise<Route[]> => {
+    const cached = readCache<Route[]>("transit_cache_routes");
+    if (cached && cached.length > 0) return cached;
+    const data = await apiFetch<Route[]>("/routes");
+    writeCache("transit_cache_routes", data);
+    return data;
+  },
 
   getRouteDetail: (routeId: number): Promise<RouteDetail> =>
     apiFetch<RouteDetail>(`/routes/${routeId}`),

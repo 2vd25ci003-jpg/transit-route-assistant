@@ -26,6 +26,7 @@ export default function HomePage() {
   const [stops, setStops] = useState<Stop[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [nearby, setNearby] = useState<NearbyStop[]>([]);
+  const [nearestFallback, setNearestFallback] = useState<NearbyStop | null>(null);
   const [etasByStop, setEtasByStop] = useState<Record<number, EtaItem[]>>({});
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [savedStopIds, setSavedStopIds] = useState<number[]>([]);
@@ -35,63 +36,74 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  async function loadHomeData() {
+    try {
+      setLoading(true);
+      setError(null);
+      const [allStops, allRoutes, nearbyStops, activeVehicles] =
+        await Promise.all([
+          api.getStops(),
+          api.getRoutes(),
+          api.getNearbyStops(
+            CONFIG.mapCenter.lat,
+            CONFIG.mapCenter.lng,
+            1500
+          ),
+          api.getVehicles(),
+        ]);
+
+      setStops(allStops);
+      setRoutes(allRoutes);
+      setVehicles(activeVehicles);
+
+      if (allStops.length >= 2) {
+        setFromId((prev) => (prev === "" ? allStops[0].id : prev));
+        setToId((prev) =>
+          prev === "" ? allStops[allStops.length - 1].id : prev
+        );
+      }
+
+      let targetStops = nearbyStops.slice(0, 6);
+      if (targetStops.length === 0) {
+        const wider = await api.getNearbyStops(
+          CONFIG.mapCenter.lat,
+          CONFIG.mapCenter.lng,
+          20000
+        );
+        setNearestFallback(wider[0] ?? null);
+        setNearby([]);
+        if (wider[0]) {
+          targetStops = [wider[0]];
+        }
+      } else {
+        setNearestFallback(null);
+        setNearby(targetStops);
+      }
+
+      const etaEntries = await Promise.all(
+        targetStops.map(async (s) => {
+          try {
+            const list = await api.getStopEta(s.id);
+            return [s.id, list] as const;
+          } catch {
+            return [s.id, [] as EtaItem[]] as const;
+          }
+        })
+      );
+      setEtasByStop(Object.fromEntries(etaEntries));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load transit data"
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
     setSavedStopIds(readIdList(SAVED_STOPS_KEY));
     setFavoriteRouteIds(readIdList(FAVORITE_ROUTES_KEY));
-
-    let mounted = true;
-    async function load() {
-      try {
-        setLoading(true);
-        const [allStops, allRoutes, nearbyStops, activeVehicles] =
-          await Promise.all([
-            api.getStops(),
-            api.getRoutes(),
-            api.getNearbyStops(
-              CONFIG.mapCenter.lat,
-              CONFIG.mapCenter.lng,
-              15000
-            ),
-            api.getVehicles(),
-          ]);
-
-        if (!mounted) return;
-        setStops(allStops);
-        setRoutes(allRoutes);
-        setNearby(nearbyStops.slice(0, 6));
-        setVehicles(activeVehicles);
-
-        if (allStops.length >= 2) {
-          setFromId(allStops[0].id);
-          setToId(allStops[allStops.length - 1].id);
-        }
-
-        const etaEntries = await Promise.all(
-          nearbyStops.slice(0, 6).map(async (s) => {
-            try {
-              const list = await api.getStopEta(s.id);
-              return [s.id, list] as const;
-            } catch {
-              return [s.id, [] as EtaItem[]] as const;
-            }
-          })
-        );
-        if (!mounted) return;
-        setEtasByStop(Object.fromEntries(etaEntries));
-        setError(null);
-      } catch (err) {
-        if (!mounted) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load transit data"
-        );
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    }
-    load();
-    return () => {
-      mounted = false;
-    };
+    loadHomeData();
   }, []);
 
   function handleSwap() {
@@ -281,9 +293,17 @@ export default function HomePage() {
         {/* Right Column: Live 3D Map + Nearby Stops Grid */}
         <div className="lg:col-span-7 flex flex-col gap-5">
           {error && (
-            <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs">
-              {error} — Make sure FastAPI is running at{" "}
-              <code>{CONFIG.apiUrl}</code>.
+            <div className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs flex items-center justify-between gap-3">
+              <span>
+                {error} — Backend API: <code>{CONFIG.apiUrl}</code>
+              </span>
+              <button
+                type="button"
+                onClick={loadHomeData}
+                className="px-3 py-1.5 rounded-lg bg-on-error-container text-error-container font-semibold shrink-0"
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -319,8 +339,40 @@ export default function HomePage() {
           </div>
 
           {loading ? (
-            <div className="p-6 rounded-2xl bg-surface-container/70 text-center text-sm text-on-surface-variant">
-              Loading stops and live ETAs...
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[1, 2, 3, 4].map((n) => (
+                <div
+                  key={n}
+                  className="h-36 rounded-2xl bg-surface-container/70 animate-pulse border border-white/5"
+                />
+              ))}
+            </div>
+          ) : nearby.length === 0 ? (
+            <div className="flex flex-col gap-3">
+              <GlassCard enableTilt={false} className="p-4 flex flex-col gap-2">
+                <div className="text-sm font-semibold text-on-surface">
+                  {nearestFallback
+                    ? `No stops within 1.5 km — Nearest stop: ${nearestFallback.name} (${(
+                        nearestFallback.distance_m / 1000
+                      ).toFixed(1)} km away)`
+                    : "No stops within 1.5 km."}
+                </div>
+                <p className="text-xs text-on-surface-variant">
+                  Select a stop in the search box or tap a stop on the map to
+                  view live simulated ETAs.
+                </p>
+              </GlassCard>
+              {nearestFallback && (
+                <NearbyStopCard
+                  stop={nearestFallback}
+                  etas={etasByStop[nearestFallback.id] ?? []}
+                  saved={savedStopIds.includes(nearestFallback.id)}
+                  onToggleSave={(id) =>
+                    setSavedStopIds(toggleStoredId(SAVED_STOPS_KEY, id))
+                  }
+                  onSelectStop={(id) => setFromId(id)}
+                />
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

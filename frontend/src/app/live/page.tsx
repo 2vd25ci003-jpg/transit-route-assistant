@@ -30,8 +30,16 @@ export default function LiveTrackingPage() {
       setStops(sList);
       setLastUpdated(new Date().toLocaleTimeString());
       setError(null);
+      const targetStop: number | null =
+        selectedStopId !== "" ? selectedStopId : sList[0]?.id ?? null;
       if (sList.length > 0 && selectedStopId === "") {
         setSelectedStopId(sList[0].id);
+      }
+      if (targetStop !== null) {
+        api
+          .getStopEta(targetStop)
+          .then(setEtas)
+          .catch(() => {});
       }
     } catch (err) {
       setError(
@@ -104,16 +112,30 @@ export default function LiveTrackingPage() {
                     <div className="text-sm font-semibold text-on-surface">
                       {e.route_name}
                     </div>
-                    <div className="text-[11px] text-on-surface-variant">
-                      Trip #{e.trip_id} • {t("crowding")}:{" "}
-                      <span className="text-secondary font-semibold">
-                        {crowding}
+                    <div className="text-[11px] text-on-surface-variant flex items-center gap-1.5 flex-wrap">
+                      <span>
+                        Trip #{e.trip_id} • {t("crowding")}:{" "}
+                        <span className="text-secondary font-semibold">
+                          {crowding}
+                        </span>
                       </span>
+                      {e.bunched && (
+                        <span className="px-1.5 py-0.5 rounded bg-tertiary/20 text-tertiary font-semibold">
+                          Bunched
+                        </span>
+                      )}
                     </div>
                   </div>
-                  <span className="text-xl font-extrabold text-primary">
-                    {Math.round(e.eta_minutes)} min
-                  </span>
+                  <div className="flex flex-col items-end shrink-0">
+                    <span className="text-xl font-extrabold text-primary">
+                      {Math.round(e.eta_minutes)} min
+                    </span>
+                    {e.eta_uncertainty_min != null && (
+                      <span className="text-[10px] text-on-surface-variant font-mono">
+                        ±{Math.round(e.eta_uncertainty_min)}m
+                      </span>
+                    )}
+                  </div>
                 </div>
               );
             })}

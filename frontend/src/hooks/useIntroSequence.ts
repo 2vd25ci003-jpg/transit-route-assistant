@@ -33,7 +33,7 @@ export function useIntroSequence() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const seen = window.sessionStorage.getItem(INTRO_SEEN_KEY);
+    const seen = window.localStorage.getItem(INTRO_SEEN_KEY);
     if (seen) {
       setVisible(false);
       return;
@@ -61,7 +61,7 @@ export function useIntroSequence() {
 
   const enterApp = useCallback(() => {
     if (typeof window !== "undefined") {
-      window.sessionStorage.setItem(INTRO_SEEN_KEY, "1");
+      window.localStorage.setItem(INTRO_SEEN_KEY, "1");
     }
     introAudio.stopAll();
     setSoundEnabled(false);
@@ -70,7 +70,7 @@ export function useIntroSequence() {
 
   const replayIntro = useCallback(() => {
     if (typeof window !== "undefined") {
-      window.sessionStorage.removeItem(INTRO_SEEN_KEY);
+      window.localStorage.removeItem(INTRO_SEEN_KEY);
     }
     setScene(1);
     setProgress(0);

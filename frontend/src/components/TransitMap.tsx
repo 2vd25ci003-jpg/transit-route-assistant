@@ -22,6 +22,7 @@ interface TransitMapProps {
   stops?: Stop[];
   vehicles?: Vehicle[];
   polylineStops?: Stop[];
+  routeId?: number | null;
   stopDemands?: StopDemand[];
   dispatchRoutes?: DispatchOverlayRoute[];
   focusStop?: Stop | null;
@@ -62,6 +63,7 @@ export function TransitMap({
   stops = [],
   vehicles = [],
   polylineStops = [],
+  routeId = null,
   stopDemands = [],
   dispatchRoutes = [],
   focusStop = null,
@@ -75,6 +77,17 @@ export function TransitMap({
 
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [liteMode, setLiteMode] = useState(false);
+  const [routeGeoJson, setRouteGeoJson] = useState<
+    Record<string, [number, number][]>
+  >({});
+
+  // Load precomputed road-following route polylines from static GeoJSON
+  useEffect(() => {
+    fetch("/data/routes-geojson.json")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d) => setRouteGeoJson(d as Record<string, [number, number][]>))
+      .catch(() => {});
+  }, []);
   const [tooltip, setTooltip] = useState<{
     x: number;
     y: number;
@@ -253,12 +266,19 @@ export function TransitMap({
   const layers = useMemo(() => {
     const deckLayers = [];
 
-    // 1. Glowing Route Polyline
-    if (polylineStops.length >= 2) {
+    // 1. Glowing Route Polyline (road-following GeoJSON when available)
+    const roadPath =
+      routeId != null && routeGeoJson[String(routeId)]?.length >= 2
+        ? routeGeoJson[String(routeId)]
+        : polylineStops.length >= 2
+        ? polylineStops.map((s) => [s.lng, s.lat] as [number, number])
+        : null;
+
+    if (roadPath) {
       const pathData = [
         {
           name: "Selected Route",
-          path: polylineStops.map((s) => [s.lng, s.lat] as [number, number]),
+          path: roadPath,
         },
       ];
       deckLayers.push(
@@ -468,6 +488,8 @@ export function TransitMap({
     return deckLayers;
   }, [
     polylineStops,
+    routeId,
+    routeGeoJson,
     dispatchRoutes,
     stopDemands,
     stops,
