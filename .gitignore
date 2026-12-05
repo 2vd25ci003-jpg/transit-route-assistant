@@ -10,3 +10,4 @@ node_modules/
 dist/
 build/
 ml/models/*.joblib
+backend/uploads/
