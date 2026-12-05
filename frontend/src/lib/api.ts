@@ -167,4 +167,37 @@ export const api = {
     apiFetch<BenchmarkResults["bunching"]>("/admin/bunching-experiment", {
       headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
     }),
+
+  getPublicBenchmarks: (): Promise<BenchmarkResults> =>
+    apiFetch<BenchmarkResults>("/benchmarks"),
+
+  simulateDisruption: (
+    routeId: number,
+    delayMinutes: number,
+    breakdown: boolean,
+    adminKey?: string
+  ): Promise<{
+    simulated: boolean;
+    disrupted_trip_id: number;
+    route_id: number;
+    route_name: string;
+    mode: string;
+    active_vehicles: number;
+    message: string;
+  }> =>
+    apiFetch(
+      `/admin/disruption?route_id=${routeId}&delay_minutes=${delayMinutes}&breakdown=${breakdown}`,
+      {
+        method: "POST",
+        headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+      }
+    ),
+
+  resetDisruption: (
+    adminKey?: string
+  ): Promise<{ simulated: boolean; active_vehicles: number; message: string }> =>
+    apiFetch("/admin/disruption/reset", {
+      method: "POST",
+      headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+    }),
 };

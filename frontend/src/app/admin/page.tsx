@@ -38,6 +38,10 @@ export default function AdminDashboardPage() {
   const [optResult, setOptResult] = useState<OptimizeResponse | null>(null);
   const [optLoading, setOptLoading] = useState(false);
   const [selectedHour, setSelectedHour] = useState<number>(9);
+  const [disruptRouteId, setDisruptRouteId] = useState<number>(1);
+  const [disruptBreakdown, setDisruptBreakdown] = useState<boolean>(false);
+  const [disruptLoading, setDisruptLoading] = useState<boolean>(false);
+  const [disruptMsg, setDisruptMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function loadDashboard(keyOverride?: string) {
@@ -131,6 +135,41 @@ export default function AdminDashboardPage() {
       );
     } finally {
       setOptLoading(false);
+    }
+  }
+
+  async function handleSimulateDisruption() {
+    try {
+      setDisruptLoading(true);
+      const res = await api.simulateDisruption(
+        disruptRouteId,
+        8,
+        disruptBreakdown,
+        adminKey
+      );
+      setDisruptMsg(res.message);
+      await Promise.all([loadDashboard(), handleOptimize()]);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to simulate disruption"
+      );
+    } finally {
+      setDisruptLoading(false);
+    }
+  }
+
+  async function handleResetDisruption() {
+    try {
+      setDisruptLoading(true);
+      const res = await api.resetDisruption(adminKey);
+      setDisruptMsg(res.message);
+      await loadDashboard();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to reset simulation"
+      );
+    } finally {
+      setDisruptLoading(false);
     }
   }
 
@@ -303,6 +342,15 @@ export default function AdminDashboardPage() {
                 search
               </span>
               <span>Passenger View</span>
+            </Link>
+              <Link
+              href="/how-it-works"
+              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface text-sm font-medium"
+            >
+              <span className="material-symbols-outlined text-[20px]">
+                architecture
+              </span>
+              <span>How It Works</span>
             </Link>
           </nav>
         </div>
@@ -850,6 +898,139 @@ export default function AdminDashboardPage() {
                   </div>
                 )}
               </div>
+            </div>
+          </section>
+
+          {/* Demand-Driven Dispatch Suggestions & Simulate Disruption Demo */}
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Demand-Driven Dispatch Suggestions */}
+            <div className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-on-surface">
+                    Demand-Driven Dispatch Suggestions
+                  </h2>
+                  <p className="text-xs text-on-surface-variant">
+                    Bus capacity: 50 pax • Recommendations from hourly RF forecast
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[11px] font-semibold">
+                  Cap: 50 pax
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {(analytics?.hourly_demand_series ?? [])
+                  .filter((pt) => pt.forecast_avg * 2.2 > 50)
+                  .slice(0, 4)
+                  .map((pt) => {
+                    const corridorPax = Math.round(pt.forecast_avg * 2.2);
+                    const baseBuses = 3;
+                    const extraBuses = Math.max(
+                      1,
+                      Math.ceil(corridorPax / 50) - 1
+                    );
+                    const beforeHw = 10.0;
+                    const afterHw = Number(
+                      ((beforeHw * baseBuses) / (baseBuses + extraBuses)).toFixed(1)
+                    );
+                    return (
+                      <div
+                        key={`sug-${pt.hour}`}
+                        className="p-3 rounded-xl bg-surface-container flex flex-col gap-1 text-xs"
+                      >
+                        <div className="flex items-center justify-between font-semibold text-on-surface">
+                          <span>
+                            {pt.label} forecast ~{corridorPax} pax on R1: add{" "}
+                            {extraBuses} {extraBuses === 1 ? "bus" : "buses"}
+                          </span>
+                          <span className="text-green-400 font-mono">
+                            {beforeHw}m → {afterHw}m hw
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-on-surface-variant">
+                          Avg passenger wait drops from ~{(beforeHw / 2).toFixed(1)}m to ~
+                          {(afterHw / 2).toFixed(1)}m
+                        </div>
+                      </div>
+                    );
+                  })}
+                {(analytics?.hourly_demand_series ?? []).every(
+                  (pt) => pt.forecast_avg * 2.2 <= 50
+                ) && (
+                  <div className="p-3 rounded-xl bg-surface-container text-xs text-on-surface-variant">
+                    Current 3-bus/route schedule covers forecasted demand (&le;50 pax/bus).
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Simulate Disruption Demo */}
+            <div className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-on-surface">
+                    Simulate Disruption (Demo)
+                  </h2>
+                  <p className="text-xs text-on-surface-variant">
+                    Inject a simulated breakdown or traffic delay, then re-optimize
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-tertiary/15 text-tertiary text-[11px] font-semibold">
+                  Simulated
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  aria-label="Select route to disrupt"
+                  value={disruptRouteId}
+                  onChange={(e) => setDisruptRouteId(Number(e.target.value))}
+                  className="bg-surface-container text-on-surface rounded-lg px-2.5 py-2"
+                >
+                  {(analytics?.route_headways ?? []).map((rh) => (
+                    <option key={rh.route_id} value={rh.route_id}>
+                      {rh.route_name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Disruption type"
+                  value={disruptBreakdown ? "breakdown" : "delay"}
+                  onChange={(e) =>
+                    setDisruptBreakdown(e.target.value === "breakdown")
+                  }
+                  className="bg-surface-container text-on-surface rounded-lg px-2.5 py-2"
+                >
+                  <option value="delay">8m Traffic Delay</option>
+                  <option value="breakdown">Bus Breakdown</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleSimulateDisruption}
+                  disabled={disruptLoading}
+                  className="px-3.5 py-2 rounded-lg bg-tertiary text-on-tertiary font-semibold hover:opacity-90 disabled:opacity-50"
+                >
+                  {disruptLoading ? "Simulating..." : "Simulate Disruption"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetDisruption}
+                  disabled={disruptLoading}
+                  className="px-3 py-2 rounded-lg bg-surface-container text-on-surface-variant hover:text-on-surface font-semibold"
+                >
+                  Reset
+                </button>
+              </div>
+
+              {disruptMsg && (
+                <div className="p-3 rounded-xl bg-tertiary/15 border border-tertiary/30 text-xs text-on-surface">
+                  <div className="font-semibold text-tertiary">
+                    Disruption Active (Simulated)
+                  </div>
+                  <div className="mt-0.5">{disruptMsg}</div>
+                </div>
+              )}
             </div>
           </section>
 

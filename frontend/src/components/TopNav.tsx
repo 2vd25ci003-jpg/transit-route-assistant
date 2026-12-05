@@ -68,6 +68,17 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
 
         <div className="flex items-center gap-2 shrink-0">
           {rightSlot}
+          <Link
+            href="/how-it-works"
+            aria-label="How TransitAI works"
+            title={t("howItWorks")}
+            className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-surface-container-high text-xs font-semibold text-on-surface-variant hover:text-on-surface flex items-center justify-center gap-1 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[18px]">
+              info
+            </span>
+            <span className="hidden lg:inline">{t("howItWorks")}</span>
+          </Link>
           <button
             type="button"
             onClick={() => setLocale(locale === "en" ? "kn" : "en")}

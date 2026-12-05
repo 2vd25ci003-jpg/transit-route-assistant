@@ -102,3 +102,9 @@ app.include_router(admin.router)
 async def health() -> dict:
     """Liveness check."""
     return {"status": "ok"}
+
+
+@app.get("/benchmarks")
+async def public_benchmarks() -> dict:
+    """Public read-only access to the same synthetic benchmark metrics used by Admin."""
+    return admin.get_benchmark_results()

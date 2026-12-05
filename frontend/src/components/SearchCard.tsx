@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { GlassCard } from "@/components/GlassCard";
 import { useI18n } from "@/lib/i18n";
 import type { Stop } from "@/lib/types";
@@ -24,10 +25,57 @@ export function SearchCard({
   onSearch,
 }: SearchCardProps) {
   const { t } = useI18n();
+  const [filterText, setFilterText] = useState("");
   const quickStops = stops.slice(0, 4);
+  const filteredStops = filterText.trim()
+    ? stops.filter((s) =>
+        s.name.toLowerCase().includes(filterText.trim().toLowerCase())
+      )
+    : stops;
 
   return (
     <GlassCard className="p-4 flex flex-col gap-3 relative">
+      {/* Stop Autocomplete Filter */}
+      <div className="flex items-center bg-surface-container-lowest/70 border border-white/5 rounded-xl px-3 h-9 text-xs">
+        <span className="material-symbols-outlined text-outline text-[16px] mr-2">
+          filter_list
+        </span>
+        <input
+          type="text"
+          list="transit-stops-datalist"
+          value={filterText}
+          onChange={(e) => {
+            const val = e.target.value;
+            setFilterText(val);
+            const exact = stops.find(
+              (s) => s.name.toLowerCase() === val.trim().toLowerCase()
+            );
+            if (exact) {
+              if (fromId === "") onChangeFrom(exact.id);
+              else onChangeTo(exact.id);
+            }
+          }}
+          placeholder="Type stop name to autocomplete..."
+          aria-label="Autocomplete stop name"
+          className="bg-transparent text-on-surface w-full focus:outline-none placeholder:text-outline"
+        />
+        {filterText && (
+          <button
+            type="button"
+            onClick={() => setFilterText("")}
+            aria-label="Clear stop filter"
+            className="text-outline hover:text-on-surface ml-1"
+          >
+            ✕
+          </button>
+        )}
+        <datalist id="transit-stops-datalist">
+          {stops.map((s) => (
+            <option key={s.id} value={s.name} />
+          ))}
+        </datalist>
+      </div>
+
       <div className="flex items-center gap-3 relative">
         {/* Route Connector Graphic */}
         <div className="flex flex-col items-center justify-between h-20 py-2.5 shrink-0">
@@ -53,7 +101,7 @@ export function SearchCard({
               <option value="" className="bg-surface-container text-outline">
                 {t("originPlaceholder")}
               </option>
-              {stops.map((s) => (
+              {filteredStops.map((s) => (
                 <option
                   key={s.id}
                   value={s.id}
@@ -80,7 +128,7 @@ export function SearchCard({
               <option value="" className="bg-surface-container text-outline">
                 {t("destPlaceholder")}
               </option>
-              {stops.map((s) => (
+              {filteredStops.map((s) => (
                 <option
                   key={s.id}
                   value={s.id}

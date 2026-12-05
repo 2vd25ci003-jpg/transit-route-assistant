@@ -33,6 +33,7 @@ export default function HomePage() {
   const [favoriteRouteIds, setFavoriteRouteIds] = useState<number[]>([]);
   const [fromId, setFromId] = useState<number | "">("");
   const [toId, setToId] = useState<number | "">("");
+  const [mapSelectMode, setMapSelectMode] = useState<"from" | "to">("from");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -307,13 +308,44 @@ export default function HomePage() {
             </div>
           )}
 
-          <div className="hidden lg:block">
+          <div className="hidden lg:flex flex-col gap-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-on-surface-variant">
+                Tap any stop on the map to set:
+              </span>
+              <div className="inline-flex rounded-lg bg-surface-container p-0.5 border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setMapSelectMode("from")}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                    mapSelectMode === "from"
+                      ? "bg-primary text-on-primary"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  Origin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapSelectMode("to")}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                    mapSelectMode === "to"
+                      ? "bg-tertiary text-on-tertiary"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  Destination
+                </button>
+              </div>
+            </div>
             <TransitMap
               stops={stops}
               vehicles={vehicles}
               focusStop={focusStop}
               heightClass="h-[340px]"
-              onSelectStop={(s) => setFromId(s.id)}
+              onSelectStop={(s) =>
+                mapSelectMode === "from" ? setFromId(s.id) : setToId(s.id)
+              }
             />
           </div>
 

@@ -329,3 +329,64 @@ def get_benchmark_results() -> dict:
             detail="Benchmark results not generated yet. Run scripts/benchmark.py.",
         )
     return json.loads(_RESULTS_JSON_PATH.read_text(encoding="utf-8"))
+
+
+@router.post("/disruption")
+def simulate_disruption(
+    route_id: int = 1,
+    delay_minutes: float = 8.0,
+    breakdown: bool = False,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Inject a simulated breakdown or traffic delay into the in-process simulator."""
+    if realtime_simulator.engine is None:
+        realtime_simulator.initialize(db)
+    engine = realtime_simulator.engine
+    if engine is None:
+        raise HTTPException(status_code=400, detail="Simulator not initialized")
+
+    route_buses = [
+        b for b in engine.buses if b.route_id == route_id and b.started and not b.finished
+    ]
+    if not route_buses:
+        route_buses = [b for b in engine.buses if b.started and not b.finished]
+    if not route_buses:
+        raise HTTPException(status_code=404, detail="No active bus available to disrupt")
+
+    target_bus = route_buses[0]
+    if breakdown:
+        target_bus.finished = True
+        target_bus.speed_kmh = 0.0
+    else:
+        target_bus.stall_remaining_s += max(60.0, delay_minutes * 60.0)
+        target_bus.speed_kmh = 8.0
+
+    # Advance a few ticks so trailing buses catch up and bunching is visible
+    for _ in range(4):
+        engine.step(dt_seconds=15.0)
+
+    return {
+        "simulated": True,
+        "disrupted_trip_id": target_bus.trip_id,
+        "route_id": target_bus.route_id,
+        "route_name": target_bus.route_name,
+        "mode": "breakdown" if breakdown else "traffic_delay",
+        "delay_minutes": delay_minutes if not breakdown else None,
+        "active_vehicles": len(engine.get_active_vehicles()),
+        "message": (
+            f"Simulated {'breakdown' if breakdown else f'{delay_minutes:.0f}m traffic delay'} "
+            f"on Trip #{target_bus.trip_id} ({target_bus.route_name})."
+        ),
+    }
+
+
+@router.post("/disruption/reset")
+def reset_disruption(db: Session = Depends(get_db)) -> dict:
+    """Reset the in-process simulator back to nominal state."""
+    realtime_simulator.initialize(db)
+    count = (
+        len(realtime_simulator.engine.get_active_vehicles())
+        if realtime_simulator.engine
+        else 0
+    )
+    return {"simulated": True, "active_vehicles": count, "message": "Simulator reset to nominal."}
