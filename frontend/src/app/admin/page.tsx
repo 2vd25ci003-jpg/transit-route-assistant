@@ -12,8 +12,10 @@ import { CONFIG } from "@/lib/config";
 import type {
   AdminAnalytics,
   BenchmarkResults,
+  FareConfig,
   ForecastResponse,
   OptimizeResponse,
+  PassVerifyResult,
   PaymentSettings,
   PaymentsLedger,
   Stop,
@@ -54,13 +56,21 @@ export default function AdminDashboardPage() {
   const [payActionLoading, setPayActionLoading] = useState<string | null>(null);
   const [newPaymentHighlight, setNewPaymentHighlight] =
     useState<boolean>(false);
+  const [fareCfg, setFareCfg] = useState<FareConfig | null>(null);
+  const [rateInput, setRateInput] = useState<string>("5");
+  const [maxPayInput, setMaxPayInput] = useState<string>("50");
+  const [demoChargeToggle, setDemoChargeToggle] = useState<boolean>(true);
+  const [fareSaveMsg, setFareSaveMsg] = useState<string | null>(null);
+  const [qrVerifyInput, setQrVerifyInput] = useState<string>("");
+  const [qrVerifyResult, setQrVerifyResult] =
+    useState<PassVerifyResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function loadDashboard(keyOverride?: string) {
     const activeKey = keyOverride ?? adminKey;
     if (!activeKey) return;
     try {
-      const [aData, vData, bData, eData, sData, psData, plData] =
+      const [aData, vData, bData, eData, sData, psData, plData, fcData] =
         await Promise.all([
           api.getAdminAnalytics(activeKey),
           api.getVehicles(),
@@ -69,6 +79,7 @@ export default function AdminDashboardPage() {
           api.getStops().catch(() => []),
           api.getAdminPaymentSettings(activeKey).catch(() => null),
           api.getAdminPaymentsLedger(activeKey).catch(() => null),
+          api.getAdminFareConfig(activeKey).catch(() => null),
         ]);
       setAnalytics(aData);
       setVehicles(vData);
@@ -77,6 +88,12 @@ export default function AdminDashboardPage() {
       setStops(sData);
       setPaymentSettings(psData);
       setPaymentsLedger(plData);
+      setFareCfg(fcData);
+      if (fcData) {
+        setRateInput(String(fcData.rate_per_km));
+        setMaxPayInput(String(fcData.max_payment_amount));
+        setDemoChargeToggle(fcData.demo_charge_enabled);
+      }
       if (aData.stop_demands.length > 0) {
         const firstId = aData.stop_demands[0].stop_id;
         setSelectedStopId((prev) => prev || firstId);
@@ -220,11 +237,29 @@ export default function AdminDashboardPage() {
   function handleExportPaymentsCsv() {
     if (!paymentsLedger) return;
     const rows = [
-      ["order_code", "item_label", "amount_inr", "status", "utr", "created_at", "paid_at"],
+      [
+        "order_code",
+        "item_label",
+        "itinerary",
+        "total_km",
+        "calculated_fare_inr",
+        "charged_amount_inr",
+        "category",
+        "passengers",
+        "status",
+        "utr",
+        "created_at",
+        "paid_at",
+      ],
       ...paymentsLedger.orders.map((o) => [
         o.order_code,
         `"${o.item_label.replace(/"/g, '""')}"`,
+        `"${(o.itinerary_summary ?? "").replace(/"/g, '""')}"`,
+        String(o.total_km ?? 0),
+        String(o.calculated_fare_inr ?? o.amount_inr),
         String(o.amount_inr),
+        o.category ?? "general",
+        String(o.passengers ?? 1),
         o.status,
         o.utr ?? "",
         o.created_at,
@@ -239,6 +274,38 @@ export default function AdminDashboardPage() {
     a.download = "transit-payments-ledger.csv";
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function handleSaveFareConfig(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const updated = await api.updateAdminFareConfig(
+        {
+          rate_per_km: Number(rateInput) || 5,
+          demo_charge_enabled: demoChargeToggle,
+          max_payment_amount: Number(maxPayInput) || 50,
+        },
+        adminKey
+      );
+      setFareCfg(updated);
+      setFareSaveMsg("Fare config saved.");
+      setTimeout(() => setFareSaveMsg(null), 3000);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update fare config"
+      );
+    }
+  }
+
+  async function handleVerifyPass(e: React.FormEvent) {
+    e.preventDefault();
+    if (!qrVerifyInput.trim()) return;
+    try {
+      const res = await api.verifyPassToken(qrVerifyInput.trim());
+      setQrVerifyResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to verify pass");
+    }
   }
 
   async function handleOptimize() {
@@ -1246,9 +1313,19 @@ export default function AdminDashboardPage() {
                           </span>
                         </div>
                         <div className="text-[11px] text-on-surface-variant font-mono">
-                          {o.item_label} • UTR: {o.utr ?? "—"} •{" "}
+                          {o.item_label} •{" "}
+                          {(o.total_km ?? 0) > 0
+                            ? `${o.total_km} km • Fare ₹${o.calculated_fare_inr ?? o.amount_inr} • Charged ₹${o.amount_inr}`
+                            : `Charged ₹${o.amount_inr}`}{" "}
+                          • UTR: {o.utr ?? "—"} •{" "}
                           {new Date(o.created_at + "Z").toLocaleTimeString()}
                         </div>
+                        {o.itinerary_summary && (
+                          <div className="text-[11px] text-on-surface-variant truncate max-w-md">
+                            {o.itinerary_summary} ({o.category ?? "general"},{" "}
+                            {o.passengers ?? 1} pax)
+                          </div>
+                        )}
                       </div>
 
                       {o.status === "PENDING_VERIFICATION" && (
@@ -1342,6 +1419,154 @@ export default function AdminDashboardPage() {
                 </div>
               )}
             </div>
+          </section>
+
+          {/* Fare Config Editor & Ticket QR Validator */}
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Fare Config Editor */}
+            <form
+              onSubmit={handleSaveFareConfig}
+              className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5 text-xs"
+            >
+              <div>
+                <h2 className="text-base font-semibold text-on-surface">
+                  Fare &amp; Demo Charge Config
+                </h2>
+                <p className="text-xs text-on-surface-variant">
+                  Single source of truth for Routes, Pay page, Passes &amp; Ledger
+                </p>
+              </div>
+
+              {fareCfg && (
+                <div className="bg-surface-container rounded-xl p-3 grid grid-cols-2 gap-1.5 text-[11px]">
+                  <span className="text-on-surface-variant">Min / Max Fare:</span>
+                  <span className="font-mono text-right">
+                    ₹{fareCfg.min_fare} / ₹{fareCfg.max_fare}
+                  </span>
+                  <span className="text-on-surface-variant">Day Pass Fare:</span>
+                  <span className="font-mono text-right">
+                    ₹{fareCfg.day_pass_fare}
+                  </span>
+                  <span className="text-on-surface-variant">Demo Discounts:</span>
+                  <span className="font-mono text-right">
+                    Std 0% • Stu 50% • Sen 25% • DA 50%
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-on-surface-variant font-semibold">
+                    RATE_PER_KM (₹)
+                  </span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="1"
+                    max="50"
+                    value={rateInput}
+                    onChange={(e) => setRateInput(e.target.value)}
+                    className="h-9 px-2.5 rounded-lg bg-surface-container-lowest border border-white/10 font-mono text-on-surface"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-on-surface-variant font-semibold">
+                    MAX_PAYMENT_AMOUNT (₹)
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="5000"
+                    value={maxPayInput}
+                    onChange={(e) => setMaxPayInput(e.target.value)}
+                    className="h-9 px-2.5 rounded-lg bg-surface-container-lowest border border-white/10 font-mono text-on-surface"
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={demoChargeToggle}
+                  onChange={(e) => setDemoChargeToggle(e.target.checked)}
+                  className="accent-primary"
+                />
+                <span className="font-semibold text-on-surface">
+                  Demo Charge ON (charge ₹{fareCfg?.demo_charge_amount ?? 1} instead of real fare)
+                </span>
+              </label>
+
+              <div className="flex items-center justify-between">
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-primary-container text-on-primary-container font-semibold hover:opacity-90"
+                >
+                  Save Fare Config
+                </button>
+                {fareSaveMsg && (
+                  <span className="text-green-400 font-semibold">{fareSaveMsg}</span>
+                )}
+              </div>
+            </form>
+
+            {/* Ticket / Pass QR Validator */}
+            <form
+              onSubmit={handleVerifyPass}
+              className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5 text-xs"
+            >
+              <div>
+                <h2 className="text-base font-semibold text-on-surface">
+                  Ticket &amp; Pass QR Validator
+                </h2>
+                <p className="text-xs text-on-surface-variant">
+                  Paste signed pass QR payload to verify HMAC signature, itinerary &amp; fare
+                </p>
+              </div>
+
+              <textarea
+                rows={3}
+                value={qrVerifyInput}
+                onChange={(e) => setQrVerifyInput(e.target.value)}
+                placeholder='{"pass_code":"PASS-...","sig":"..."}'
+                className="p-2.5 rounded-lg bg-surface-container-lowest border border-white/10 font-mono text-[11px] text-on-surface"
+              />
+
+              <button
+                type="submit"
+                className="self-start px-4 py-2 rounded-lg bg-secondary text-on-secondary font-semibold hover:opacity-90"
+              >
+                Verify Ticket QR
+              </button>
+
+              {qrVerifyResult && (
+                <div
+                  className={`p-3 rounded-xl border ${
+                    qrVerifyResult.valid
+                      ? "bg-primary/15 border-primary/40 text-on-surface"
+                      : "bg-error-container border-tertiary/40 text-on-error-container"
+                  }`}
+                >
+                  <div className="font-bold">
+                    {qrVerifyResult.valid
+                      ? `✓ VALID PASS (${qrVerifyResult.pass_code})`
+                      : `✕ INVALID (${qrVerifyResult.reason})`}
+                  </div>
+                  {qrVerifyResult.itinerary_summary && (
+                    <div className="mt-1 text-[11px]">
+                      {qrVerifyResult.itinerary_summary}
+                    </div>
+                  )}
+                  {qrVerifyResult.valid && (
+                    <div className="mt-1 font-mono text-[11px]">
+                      {qrVerifyResult.total_km ?? 0} km • Fare ₹
+                      {qrVerifyResult.calculated_fare_inr ?? 0} •{" "}
+                      {qrVerifyResult.category ?? "general"} (
+                      {qrVerifyResult.passengers ?? 1} pax)
+                    </div>
+                  )}
+                </div>
+              )}
+            </form>
           </section>
 
           {/* Benchmark Results Card */}

@@ -11,12 +11,18 @@ from app.database import get_db
 from app.models import Route, RouteStop, Stop
 from app.schemas import (
     DirectRouteResult,
+    FareBreakdownOut,
     RouteDetailOut,
     RouteLegOut,
     RouteOut,
     RouteStopOut,
     StopOut,
     TransferRouteResult,
+)
+from app.services.fare import (
+    calculate_fare_breakdown,
+    compute_leg_distance_km,
+    fare_config,
 )
 
 router = APIRouter(prefix="/routes", tags=["routes"])
@@ -125,13 +131,50 @@ def _make_leg(
     route_id: int,
     stop_ids: list[int],
 ) -> RouteLegOut:
-    """Construct a RouteLegOut with ordered StopOut items and estimated minutes."""
+    """Construct a RouteLegOut with road distance (km), fare, and estimated minutes."""
     hops = max(1, len(stop_ids) - 1)
+    ordered_coords = [
+        (sid, graph.stops_by_id[sid].lat, graph.stops_by_id[sid].lng)
+        for sid in graph.route_stops[route_id]
+    ]
+    stops_coords = {
+        sid: (s.lat, s.lng) for sid, s in graph.stops_by_id.items()
+    }
+    dist_km = compute_leg_distance_km(
+        route_id, stop_ids, ordered_coords, stops_coords
+    )
+    leg_fare = max(1, round(dist_km * fare_config.rate_per_km))
     return RouteLegOut(
         route=graph.routes_by_id[route_id],
         stops=[graph.stops_by_id[sid] for sid in stop_ids],
         estimated_minutes=round(hops * _INTER_STOP_MINUTES, 1),
+        distance_km=dist_km,
+        fare=leg_fare,
     )
+
+
+def _attach_fare(
+    result: DirectRouteResult | TransferRouteResult,
+    category: str,
+    passengers: int,
+) -> None:
+    """Populate total_km, total_fare, and fare_breakdown from single-source fare engine."""
+    legs_input = [
+        {
+            "route_id": leg.route.id,
+            "route_name": leg.route.name,
+            "from_stop_id": leg.stops[0].id,
+            "from_stop_name": leg.stops[0].name,
+            "to_stop_id": leg.stops[-1].id,
+            "to_stop_name": leg.stops[-1].name,
+            "km": leg.distance_km,
+        }
+        for leg in result.legs
+    ]
+    bd = calculate_fare_breakdown(legs_input, category=category, passengers=passengers)
+    result.total_km = bd["total_km"]
+    result.total_fare = bd["total_fare"]
+    result.fare_breakdown = FareBreakdownOut(**bd)
 
 
 # ------------------------------------------------------------------
@@ -154,6 +197,8 @@ def list_routes(db: Session = Depends(get_db)):
 def search_routes(
     from_stop_id: int = Query(..., alias="from", description="Origin stop ID"),
     to_stop_id: int = Query(..., alias="to", description="Destination stop ID"),
+    category: str = Query("general", description="Passenger category"),
+    passengers: int = Query(1, ge=1, le=10, description="Passenger count"),
     db: Session = Depends(get_db),
 ) -> list[DirectRouteResult | TransferRouteResult]:
     """Find direct, one-transfer, and two-transfer journeys between two stops.
@@ -305,6 +350,8 @@ def search_routes(
 
         results.extend(best_two_transfer.values())
 
+    for r in results:
+        _attach_fare(r, category=category, passengers=passengers)
     results.sort(key=lambda r: (r.num_transfers, r.estimated_minutes))
     return results[:10]
 

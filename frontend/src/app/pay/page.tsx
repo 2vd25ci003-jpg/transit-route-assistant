@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
 import { BottomNav } from "@/components/BottomNav";
@@ -10,21 +10,41 @@ import { api } from "@/lib/api";
 import { CONFIG } from "@/lib/config";
 import { useI18n } from "@/lib/i18n";
 import { downloadPdfReceipt } from "@/lib/pdfReceipt";
-import type { PaymentConfig, PaymentOrder } from "@/lib/types";
+import type {
+  FareBreakdown,
+  FareConfig,
+  PaymentConfig,
+  PaymentOrder,
+} from "@/lib/types";
 
 type ItemChoice = "single_ride" | "day_pass" | "test_1";
 
 function PayContent() {
   const searchParams = useSearchParams();
-  const initialAmount = Number(searchParams.get("amount") || "15");
+  const fromParam = searchParams.get("from");
+  const toParam = searchParams.get("to");
+  const legsParam = searchParams.get("legs");
+  const catParam = searchParams.get("category") || "general";
+  const paxParam = Math.max(1, Number(searchParams.get("passengers") || "1"));
   const { t } = useI18n();
 
+  const parsedLegs = useMemo(() => {
+    if (!legsParam) return undefined;
+    try {
+      const arr = JSON.parse(legsParam);
+      return Array.isArray(arr) ? arr : undefined;
+    } catch {
+      return undefined;
+    }
+  }, [legsParam]);
+
+  const hasItinerary = Boolean(fromParam && toParam);
+
   const [payConfig, setPayConfig] = useState<PaymentConfig | null>(null);
+  const [fareConfig, setFareConfig] = useState<FareConfig | null>(null);
+  const [fareBreakdown, setFareBreakdown] = useState<FareBreakdown | null>(null);
   const [itemType, setItemType] = useState<ItemChoice>(
-    initialAmount === 1 ? "test_1" : "single_ride"
-  );
-  const [amountInr, setAmountInr] = useState<number>(
-    Math.min(50, Math.max(1, initialAmount || 15))
+    hasItinerary ? "single_ride" : "day_pass"
   );
 
   const [order, setOrder] = useState<PaymentOrder | null>(null);
@@ -42,9 +62,22 @@ function PayContent() {
     try {
       setLoading(true);
       setError(null);
-      const cfg = await api.getPaymentConfig();
+      const [cfg, fCfg] = await Promise.all([
+        api.getPaymentConfig(),
+        api.getFareConfig(),
+      ]);
       setPayConfig(cfg);
-      setAmountInr((prev) => Math.min(cfg.max_payment_amount, Math.max(1, prev)));
+      setFareConfig(fCfg);
+
+      if (fromParam && toParam) {
+        const bd = await api.estimateFare(
+          Number(fromParam),
+          Number(toParam),
+          catParam,
+          paxParam
+        );
+        setFareBreakdown(bd);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load payment settings"
@@ -52,23 +85,24 @@ function PayContent() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fromParam, toParam, catParam, paxParam]);
 
   useEffect(() => {
     loadConfig();
-    const savedCode = window.sessionStorage.getItem("transit_active_order");
-    if (savedCode) {
-      api
-        .getPaymentOrder(savedCode)
-        .then((o) => {
-          setOrder(o);
-          setSecondsLeft(o.seconds_remaining);
-        })
-        .catch(() => window.sessionStorage.removeItem("transit_active_order"));
+    if (!hasItinerary) {
+      const savedCode = window.sessionStorage.getItem("transit_active_order");
+      if (savedCode) {
+        api
+          .getPaymentOrder(savedCode)
+          .then((o) => {
+            setOrder(o);
+            setSecondsLeft(o.seconds_remaining);
+          })
+          .catch(() => window.sessionStorage.removeItem("transit_active_order"));
+      }
     }
-  }, [loadConfig]);
+  }, [loadConfig, hasItinerary]);
 
-  // Generate dynamic UPI QR data URL whenever order changes
   useEffect(() => {
     if (!order) {
       setDynamicQrDataUrl("");
@@ -89,7 +123,6 @@ function PayContent() {
     }
   }, [order]);
 
-  // 1-second local countdown timer
   useEffect(() => {
     if (!order || !["CREATED", "PENDING_VERIFICATION"].includes(order.status)) {
       return;
@@ -100,7 +133,6 @@ function PayContent() {
     return () => clearInterval(iv);
   }, [order]);
 
-  // Poll order status every 3 seconds automatically
   useEffect(() => {
     if (!order || !["CREATED", "PENDING_VERIFICATION"].includes(order.status)) {
       return;
@@ -117,17 +149,41 @@ function PayContent() {
     return () => clearInterval(poller);
   }, [order]);
 
+  const realFareInr =
+    itemType === "test_1"
+      ? 1
+      : itemType === "day_pass"
+      ? fareConfig?.day_pass_fare ?? 40
+      : fareBreakdown?.total_fare ?? fareConfig?.min_fare ?? 5;
+
+  const demoChargeOn = Boolean(fareConfig?.demo_charge_enabled);
+  const demoAmt = fareConfig?.demo_charge_amount ?? 1;
+  const actualChargeInr =
+    itemType === "test_1" ? 1 : demoChargeOn ? demoAmt : realFareInr;
+  const maxPayAmt = payConfig?.max_payment_amount ?? 50;
+  const exceedsMaxPay = actualChargeInr > maxPayAmt;
+
   async function handleCreateOrder() {
+    if (exceedsMaxPay) {
+      setError(
+        `Charged amount ₹${actualChargeInr} exceeds MAX_PAYMENT_AMOUNT (₹${maxPayAmt}). Enable Demo Charge in Admin or raise MAX_PAYMENT_AMOUNT.`
+      );
+      return;
+    }
     try {
       setSubmitting(true);
       setError(null);
-      const idemKey = `idem-${itemType}-${amountInr}-${Date.now()}-${Math.random()
+      const idemKey = `idem-${itemType}-${fromParam ?? 0}-${toParam ?? 0}-${catParam}-${paxParam}-${Date.now()}-${Math.random()
         .toString(36)
         .slice(2, 7)}`;
       const created = await api.createPaymentOrder({
         item_type: itemType,
-        amount_inr: amountInr,
         idempotency_key: idemKey,
+        origin_stop_id: fromParam ? Number(fromParam) : null,
+        dest_stop_id: toParam ? Number(toParam) : null,
+        category: catParam,
+        passengers: paxParam,
+        itinerary_legs: itemType === "single_ride" ? parsedLegs : undefined,
       });
       setOrder(created);
       setSecondsLeft(created.seconds_remaining);
@@ -172,7 +228,6 @@ function PayContent() {
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const ss = String(secondsLeft % 60).padStart(2, "0");
-  const maxAmt = payConfig?.max_payment_amount ?? 50;
 
   return (
     <div className="min-h-screen bg-surface text-on-surface pb-24 md:pb-10">
@@ -188,7 +243,6 @@ function PayContent() {
           </h1>
         </div>
 
-        {/* Demo Mode Banner */}
         {payConfig?.payment_mode === "demo" && (
           <div className="p-3 rounded-xl bg-secondary/15 border border-secondary/35 text-xs text-secondary font-semibold">
             {t("payDemoBanner")}
@@ -211,35 +265,33 @@ function PayContent() {
         {loading ? (
           <div className="h-56 rounded-2xl bg-surface-container animate-pulse" />
         ) : !order ? (
-          /* Step 1: Choose Ticket/Pass & Amount */
           <GlassCard enableTilt={false} className="p-4 flex flex-col gap-4">
             <h2 className="text-sm font-semibold text-on-surface">
               {t("selectFareItem")}
             </h2>
 
+            {/* Item Selector */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setItemType("single_ride");
-                  setAmountInr(Math.min(maxAmt, 15));
-                }}
-                className={`min-h-[56px] p-3 rounded-xl border text-left transition-colors ${
-                  itemType === "single_ride"
-                    ? "bg-primary text-on-primary border-primary"
-                    : "bg-surface-container border-white/10 text-on-surface"
-                }`}
-              >
-                <div className="text-xs font-bold">{t("singleRide")}</div>
-                <div className="text-[11px] opacity-80 font-mono">₹15</div>
-              </button>
+              {hasItinerary && (
+                <button
+                  type="button"
+                  onClick={() => setItemType("single_ride")}
+                  className={`min-h-[56px] p-3 rounded-xl border text-left transition-colors ${
+                    itemType === "single_ride"
+                      ? "bg-primary text-on-primary border-primary"
+                      : "bg-surface-container border-white/10 text-on-surface"
+                  }`}
+                >
+                  <div className="text-xs font-bold">{t("singleRide")}</div>
+                  <div className="text-[11px] opacity-80 font-mono">
+                    ₹{fareBreakdown?.total_fare ?? 5} ({fareBreakdown?.total_km ?? 0} km)
+                  </div>
+                </button>
+              )}
 
               <button
                 type="button"
-                onClick={() => {
-                  setItemType("day_pass");
-                  setAmountInr(Math.min(maxAmt, 40));
-                }}
+                onClick={() => setItemType("day_pass")}
                 className={`min-h-[56px] p-3 rounded-xl border text-left transition-colors ${
                   itemType === "day_pass"
                     ? "bg-primary text-on-primary border-primary"
@@ -247,15 +299,14 @@ function PayContent() {
                 }`}
               >
                 <div className="text-xs font-bold">{t("dayPass")}</div>
-                <div className="text-[11px] opacity-80 font-mono">₹40</div>
+                <div className="text-[11px] opacity-80 font-mono">
+                  ₹{fareConfig?.day_pass_fare ?? 40}
+                </div>
               </button>
 
               <button
                 type="button"
-                onClick={() => {
-                  setItemType("test_1");
-                  setAmountInr(1);
-                }}
+                onClick={() => setItemType("test_1")}
                 className={`min-h-[56px] p-3 rounded-xl border text-left transition-colors ${
                   itemType === "test_1"
                     ? "bg-secondary text-on-secondary border-secondary"
@@ -267,36 +318,70 @@ function PayContent() {
               </button>
             </div>
 
-            <div className="flex items-center justify-between bg-surface-container rounded-xl px-3.5 py-2.5 text-xs">
-              <span className="text-on-surface-variant">
-                {t("amountLabel")} (₹1 – ₹{maxAmt})
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={maxAmt}
-                aria-label="Payment amount in INR"
-                value={amountInr}
-                onChange={(e) =>
-                  setAmountInr(
-                    Math.min(maxAmt, Math.max(1, Number(e.target.value) || 1))
-                  )
-                }
-                className="w-20 h-9 px-2 rounded-lg bg-surface-container-lowest text-right font-mono font-bold text-on-surface"
-              />
+            {/* Itinerary & Read-Only Fare Breakdown */}
+            {itemType === "single_ride" && fareBreakdown && (
+              <div className="p-3 rounded-xl bg-surface-container flex flex-col gap-1.5 text-xs">
+                <div className="font-semibold text-on-surface">
+                  {t("fareBreakdown")} ({fareBreakdown.total_km} {t("kmUnit")} •{" "}
+                  {fareBreakdown.category} • {fareBreakdown.passengers} pax)
+                </div>
+                {fareBreakdown.legs.map((bl, idx) => (
+                  <div
+                    key={idx}
+                    className="flex justify-between text-[11px] text-on-surface-variant font-mono"
+                  >
+                    <span className="truncate mr-2">
+                      {bl.route_name}: {bl.from_stop_name} → {bl.to_stop_name} (
+                      {bl.km} km × ₹{fareBreakdown.rate_per_km}/km)
+                    </span>
+                    <span>₹{bl.fare}</span>
+                  </div>
+                ))}
+                {fareBreakdown.discount > 0 && (
+                  <div className="flex justify-between text-[11px] text-green-400 font-mono">
+                    <span>
+                      {t("discountLabel")} ({fareBreakdown.discount_pct}%)
+                    </span>
+                    <span>-₹{fareBreakdown.discount}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Read-Only You Pay Summary */}
+            <div className="p-3.5 rounded-xl bg-surface-container-lowest border border-white/10 flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-on-surface-variant">
+                  {t("youPay")}
+                </span>
+                <span className="text-2xl font-extrabold text-primary font-mono">
+                  ₹{actualChargeInr}
+                </span>
+              </div>
+              {demoChargeOn && itemType !== "test_1" && realFareInr !== actualChargeInr && (
+                <div className="text-[11px] text-secondary font-semibold">
+                  {t("demoChargeNotice")} ₹{actualChargeInr} {t("insteadOf")} ₹
+                  {realFareInr}
+                </div>
+              )}
+              {exceedsMaxPay && (
+                <div className="text-[11px] text-tertiary font-semibold">
+                  Exceeds MAX_PAYMENT_AMOUNT (₹{maxPayAmt}). Enable Demo Charge in
+                  Admin or raise MAX_PAYMENT_AMOUNT.
+                </div>
+              )}
             </div>
 
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || exceedsMaxPay}
               onClick={handleCreateOrder}
               className="w-full min-h-[44px] rounded-xl bg-primary-container text-on-primary-container font-semibold text-sm hover:opacity-90 disabled:opacity-50"
             >
-              {submitting ? "..." : `${t("createOrder")} (₹${amountInr})`}
+              {submitting ? "..." : `${t("createOrder")} (₹${actualChargeInr})`}
             </button>
           </GlassCard>
         ) : order.status === "PAID" ? (
-          /* Step 3: Approved -> Receipt + PDF + Signed Ticket QR */
           <div className="flex flex-col gap-4">
             <div className="p-3.5 rounded-xl bg-primary/15 border border-primary/40 text-xs font-bold text-primary">
               ✓ {t("paymentApproved")}
@@ -315,6 +400,29 @@ function PayContent() {
               <div className="grid grid-cols-2 gap-2 text-xs bg-surface-container p-3 rounded-xl">
                 <span className="text-on-surface-variant">{t("orderIdLabel")}</span>
                 <span className="font-mono text-right">{order.order_code}</span>
+                {order.itinerary_summary && (
+                  <>
+                    <span className="text-on-surface-variant">Route</span>
+                    <span className="text-right text-[11px]">
+                      {order.itinerary_summary}
+                    </span>
+                  </>
+                )}
+                {(order.total_km ?? 0) > 0 && (
+                  <>
+                    <span className="text-on-surface-variant">{t("totalKmLabel")}</span>
+                    <span className="font-mono text-right">{order.total_km} km</span>
+                  </>
+                )}
+                <span className="text-on-surface-variant">Calculated Fare</span>
+                <span className="font-mono text-right">
+                  ₹{order.calculated_fare_inr ?? order.amount_inr} ({order.category ?? "general"},{" "}
+                  {order.passengers ?? 1} pax)
+                </span>
+                <span className="text-on-surface-variant">Charged</span>
+                <span className="font-mono text-right font-bold text-primary">
+                  ₹{order.amount_inr}
+                </span>
                 <span className="text-on-surface-variant">{t("payeeLabel")}</span>
                 <span className="text-right font-semibold">{order.payee_name}</span>
                 <span className="text-on-surface-variant">{t("utrLast4Label")}</span>
@@ -336,6 +444,11 @@ function PayContent() {
                     orderCode: order.order_code,
                     itemLabel: order.item_label,
                     amountInr: order.amount_inr,
+                    calculatedFareInr: order.calculated_fare_inr,
+                    totalKm: order.total_km,
+                    category: order.category,
+                    passengers: order.passengers,
+                    itinerarySummary: order.itinerary_summary,
                     paidAt: order.paid_at ?? new Date().toISOString(),
                     utrLast4: order.utr_last4 ?? "0000",
                     payeeName: order.payee_name,
@@ -369,6 +482,11 @@ function PayContent() {
                 <div className="text-xs font-mono font-bold text-primary">
                   {order.issued_pass.pass_code}
                 </div>
+                {order.issued_pass.itinerary_summary && (
+                  <div className="text-[11px] text-on-surface">
+                    {order.issued_pass.itinerary_summary}
+                  </div>
+                )}
                 <div className="text-[11px] text-on-surface-variant">
                   {order.issued_pass.item_label} • {t("validUntilLabel")}:{" "}
                   {new Date(order.issued_pass.valid_until + "Z").toLocaleString()}
@@ -398,7 +516,6 @@ function PayContent() {
             </button>
           </GlassCard>
         ) : (
-          /* Step 2: Pay via Dynamic or Static QR + Submit UTR */
           <GlassCard enableTilt={false} className="p-4 flex flex-col gap-4">
             <div className="p-3 rounded-xl bg-surface-container flex items-center justify-between gap-2 text-xs">
               <div>
@@ -408,6 +525,12 @@ function PayContent() {
                 <div className="text-[11px] text-on-surface-variant font-mono mt-0.5">
                   {t("orderIdLabel")}: {order.order_code} • {order.masked_upi_id}
                 </div>
+                {order.demo_charge_applied && (
+                  <div className="text-[11px] text-secondary font-semibold mt-0.5">
+                    {t("demoChargeNotice")} ₹{order.amount_inr} {t("insteadOf")} ₹
+                    {order.calculated_fare_inr}
+                  </div>
+                )}
               </div>
               <div className="text-right shrink-0">
                 <div className="text-lg font-extrabold text-primary font-mono">
@@ -434,7 +557,6 @@ function PayContent() {
                   </div>
                 )}
 
-                {/* Dynamic vs Static QR Tabs */}
                 <div className="grid grid-cols-2 gap-1.5 bg-surface-container p-1 rounded-xl text-xs">
                   <button
                     type="button"
@@ -503,8 +625,10 @@ function PayContent() {
                   </div>
                 )}
 
-                {/* 12-digit UTR Form */}
-                <form onSubmit={handleSubmitUtr} className="flex flex-col gap-2.5 pt-2 border-t border-white/10">
+                <form
+                  onSubmit={handleSubmitUtr}
+                  className="flex flex-col gap-2.5 pt-2 border-t border-white/10"
+                >
                   <label className="text-xs font-semibold text-on-surface-variant">
                     {t("enterUtrLabel")}
                   </label>

@@ -14,6 +14,11 @@ export function downloadPdfReceipt(receipt: {
   orderCode: string;
   itemLabel: string;
   amountInr: number;
+  calculatedFareInr?: number;
+  totalKm?: number;
+  category?: string;
+  passengers?: number;
+  itinerarySummary?: string | null;
   paidAt: string;
   utrLast4: string;
   payeeName: string;
@@ -24,7 +29,12 @@ export function downloadPdfReceipt(receipt: {
     "----------------------------------------------------",
     `Order ID   : ${receipt.orderCode}`,
     `Item       : ${receipt.itemLabel}`,
-    `Amount     : INR ${receipt.amountInr}.00`,
+    ...(receipt.itinerarySummary ? [`Route      : ${receipt.itinerarySummary}`] : []),
+    ...(receipt.totalKm ? [`Distance   : ${receipt.totalKm} km`] : []),
+    ...(receipt.category ? [`Category   : ${receipt.category} (${receipt.passengers ?? 1} pax)`] : []),
+    ...(receipt.calculatedFareInr && receipt.calculatedFareInr !== receipt.amountInr
+      ? [`Fare       : INR ${receipt.calculatedFareInr}.00 (Demo charge: INR ${receipt.amountInr}.00)`]
+      : [`Amount     : INR ${receipt.amountInr}.00`]),
     `Payee      : ${receipt.payeeName}`,
     `Paid At    : ${receipt.paidAt}`,
     `UTR (Last4): ****${receipt.utrLast4}`,

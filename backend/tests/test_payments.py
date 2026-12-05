@@ -16,7 +16,9 @@ def test_mask_upi_id():
     assert mask_upi_id("") == "Not configured"
 
 
-def test_amount_limits_and_rs1_demo(client):
+def test_amount_limits_and_rs1_demo(client, monkeypatch):
+    from app.services.fare import fare_config
+
     # Below 1 -> 422
     r0 = client.post(
         "/payments/orders",
@@ -24,12 +26,13 @@ def test_amount_limits_and_rs1_demo(client):
     )
     assert r0.status_code == 422
 
-    # Above MAX_PAYMENT_AMOUNT -> 422
+    # When demo_charge_enabled=False and fare exceeds MAX_PAYMENT_AMOUNT -> 422
+    monkeypatch.setattr(fare_config, "demo_charge_enabled", False)
+    monkeypatch.setattr(fare_config, "max_payment_amount", 10)
     r_high = client.post(
         "/payments/orders",
         json={
             "item_type": "day_pass",
-            "amount_inr": MAX_PAYMENT_AMOUNT + 1,
             "idempotency_key": "k-high",
         },
     )

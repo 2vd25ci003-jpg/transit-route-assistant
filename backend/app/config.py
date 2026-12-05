@@ -60,3 +60,26 @@ def mask_upi_id(vpa: str) -> str:
     user, handle = vpa.split("@", 1)
     prefix = user[:2] if len(user) >= 2 else user[:1]
     return f"{prefix}***@{handle}"
+
+
+# ---------------------------------------------------------------------------
+# Fare Engine Configuration (single source of truth)
+# ---------------------------------------------------------------------------
+
+RATE_PER_KM: float = max(1.0, float(os.getenv("RATE_PER_KM", "5")))
+MIN_FARE: int = max(1, int(os.getenv("MIN_FARE", "5")))
+MAX_FARE: int = max(MIN_FARE, int(os.getenv("MAX_FARE", "500")))
+ROUNDING_STEP: int = 1  # nearest Rs 1
+
+CATEGORY_DISCOUNTS: dict[str, float] = {
+    "general": 0.0,
+    "student": 0.50,
+    "senior": 0.25,
+    "differently_abled": 0.50,
+}
+
+DEMO_CHARGE_ENABLED: bool = (
+    os.getenv("DEMO_CHARGE_ENABLED", "true").strip().lower()
+    in ("1", "true", "yes", "on")
+)
+DEMO_CHARGE_AMOUNT: int = max(1, int(os.getenv("DEMO_CHARGE_AMOUNT", "1")))

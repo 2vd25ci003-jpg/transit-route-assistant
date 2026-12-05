@@ -23,16 +23,62 @@ export interface RouteDetail extends Route {
   stops: RouteStop[];
 }
 
+export interface FareLeg {
+  route_id: number;
+  route_name: string;
+  from_stop_id: number;
+  from_stop_name: string;
+  to_stop_id: number;
+  to_stop_name: string;
+  km: number;
+  fare: number;
+}
+
+export interface FareBreakdown {
+  legs: FareLeg[];
+  total_km: number;
+  rate_per_km: number;
+  category: string;
+  discount_pct: number;
+  passengers: number;
+  min_fare: number;
+  max_fare: number;
+  min_fare_applied: boolean;
+  max_fare_applied: boolean;
+  rounding: number;
+  subtotal: number;
+  discount: number;
+  total_fare: number;
+}
+
+export interface FareConfig {
+  rate_per_km: number;
+  min_fare: number;
+  max_fare: number;
+  rounding: string;
+  day_pass_fare: number;
+  category_discounts: Record<string, number>;
+  demo_charge_enabled: boolean;
+  demo_charge_amount: number;
+  max_payment_amount: number;
+  demo_rules_note: string;
+}
+
 export interface RouteLeg {
   route: Route;
   stops: Stop[];
   estimated_minutes: number;
+  distance_km?: number;
+  fare?: number;
 }
 
 export interface DirectRouteResult {
   type: "direct";
   num_transfers: number;
   estimated_minutes: number;
+  total_km?: number;
+  total_fare?: number;
+  fare_breakdown?: FareBreakdown | null;
   route: Route;
   legs: RouteLeg[];
   transfer_stops: Stop[];
@@ -42,6 +88,9 @@ export interface TransferRouteResult {
   type: "transfer";
   num_transfers: number;
   estimated_minutes: number;
+  total_km?: number;
+  total_fare?: number;
+  fare_breakdown?: FareBreakdown | null;
   first_route?: Route | null;
   second_route?: Route | null;
   transfer_stop?: Stop | null;
@@ -189,6 +238,11 @@ export interface TransitPass {
   pass_code: string;
   item_label: string;
   amount_inr: number;
+  total_km?: number;
+  calculated_fare_inr?: number;
+  category?: string;
+  passengers?: number;
+  itinerary_summary?: string | null;
   issued_at: string;
   valid_until: string;
   qr_payload: string;
@@ -200,6 +254,12 @@ export interface PaymentOrder {
   item_type: string;
   item_label: string;
   amount_inr: number;
+  calculated_fare_inr?: number;
+  total_km?: number;
+  category?: string;
+  passengers?: number;
+  itinerary_summary?: string | null;
+  demo_charge_applied?: boolean;
   status: "CREATED" | "PENDING_VERIFICATION" | "PAID" | "REJECTED" | "EXPIRED";
   payment_mode: "demo" | "upi_qr";
   payee_name: string;
@@ -221,6 +281,9 @@ export interface PaymentConfig {
   payee_name: string;
   masked_upi_id: string;
   max_payment_amount: number;
+  demo_charge_enabled?: boolean;
+  demo_charge_amount?: number;
+  day_pass_fare?: number;
   has_static_qr: boolean;
   static_qr_url: string | null;
 }
@@ -230,6 +293,11 @@ export interface AdminPaymentOrder {
   item_type: string;
   item_label: string;
   amount_inr: number;
+  calculated_fare_inr?: number;
+  total_km?: number;
+  category?: string;
+  passengers?: number;
+  itinerary_summary?: string | null;
   status: "CREATED" | "PENDING_VERIFICATION" | "PAID" | "REJECTED" | "EXPIRED";
   payment_mode: string;
   utr: string | null;
@@ -237,6 +305,18 @@ export interface AdminPaymentOrder {
   created_at: string;
   expires_at: string;
   paid_at: string | null;
+}
+
+export interface PassVerifyResult {
+  valid: boolean;
+  reason?: string | null;
+  pass_code?: string | null;
+  total_km?: number | null;
+  calculated_fare_inr?: number | null;
+  category?: string | null;
+  passengers?: number | null;
+  itinerary_summary?: string | null;
+  valid_until?: string | null;
 }
 
 export interface PaymentsLedger {

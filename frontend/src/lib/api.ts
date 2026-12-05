@@ -4,9 +4,12 @@ import type {
   AdminPaymentOrder,
   BenchmarkResults,
   EtaItem,
+  FareBreakdown,
+  FareConfig,
   ForecastResponse,
   NearbyStop,
   OptimizeResponse,
+  PassVerifyResult,
   PaymentConfig,
   PaymentOrder,
   PaymentSettings,
@@ -134,8 +137,32 @@ export const api = {
   getRouteDetail: (routeId: number): Promise<RouteDetail> =>
     apiFetch<RouteDetail>(`/routes/${routeId}`),
 
-  searchRoutes: (fromId: number, toId: number): Promise<RouteSearchResult[]> =>
-    apiFetch<RouteSearchResult[]>(`/routes/search?from=${fromId}&to=${toId}`),
+  searchRoutes: (
+    fromId: number,
+    toId: number,
+    category = "general",
+    passengers = 1
+  ): Promise<RouteSearchResult[]> =>
+    apiFetch<RouteSearchResult[]>(
+      `/routes/search?from=${fromId}&to=${toId}&category=${encodeURIComponent(
+        category
+      )}&passengers=${passengers}`
+    ),
+
+  getFareConfig: (): Promise<FareConfig> =>
+    apiFetch<FareConfig>("/fare/config"),
+
+  estimateFare: (
+    fromId: number,
+    toId: number,
+    category = "general",
+    passengers = 1
+  ): Promise<FareBreakdown> =>
+    apiFetch<FareBreakdown>(
+      `/fare/estimate?from=${fromId}&to=${toId}&category=${encodeURIComponent(
+        category
+      )}&passengers=${passengers}`
+    ),
 
   getVehicles: (): Promise<Vehicle[]> => apiFetch<Vehicle[]>("/vehicles"),
 
@@ -213,13 +240,45 @@ export const api = {
 
   createPaymentOrder: (payload: {
     item_type: "single_ride" | "day_pass" | "test_1";
-    amount_inr: number;
+    amount_inr?: number;
     idempotency_key: string;
     origin_stop_id?: number | null;
     dest_stop_id?: number | null;
+    category?: string;
+    passengers?: number;
+    itinerary_legs?: Array<{
+      route_id: number;
+      from_stop_id: number;
+      to_stop_id: number;
+    }>;
   }): Promise<PaymentOrder> =>
     apiFetch<PaymentOrder>("/payments/orders", {
       method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  verifyPassToken: (token: string): Promise<PassVerifyResult> =>
+    apiFetch<PassVerifyResult>(
+      `/payments/passes/verify?token=${encodeURIComponent(token)}`
+    ),
+
+  getAdminFareConfig: (adminKey?: string): Promise<FareConfig> =>
+    apiFetch<FareConfig>("/admin/fare-config", {
+      headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+    }),
+
+  updateAdminFareConfig: (
+    payload: {
+      rate_per_km?: number;
+      demo_charge_enabled?: boolean;
+      demo_charge_amount?: number;
+      max_payment_amount?: number;
+    },
+    adminKey?: string
+  ): Promise<FareConfig> =>
+    apiFetch<FareConfig>("/admin/fare-config", {
+      method: "PATCH",
+      headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
       body: JSON.stringify(payload),
     }),
 

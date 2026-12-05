@@ -62,12 +62,86 @@ class RouteDetailOut(RouteOut):
 # ---------------------------------------------------------------------------
 
 
+class FareLegOut(BaseModel):
+    """Per-leg distance and fare in a route or fare estimate."""
+
+    route_id: int
+    route_name: str
+    from_stop_id: int
+    from_stop_name: str
+    to_stop_id: int
+    to_stop_name: str
+    km: float
+    fare: int
+
+
+class FareBreakdownOut(BaseModel):
+    """Complete fare calculation breakdown from the single-source fare engine."""
+
+    legs: list[FareLegOut]
+    total_km: float
+    rate_per_km: float
+    category: str = "general"
+    discount_pct: int = 0
+    passengers: int = 1
+    min_fare: int = 5
+    max_fare: int = 500
+    min_fare_applied: bool = False
+    max_fare_applied: bool = False
+    rounding: float = 0.0
+    subtotal: int
+    discount: int
+    total_fare: int
+
+
+class FareConfigOut(BaseModel):
+    """Public/Admin view of the fare & demo-charge configuration."""
+
+    rate_per_km: float
+    min_fare: int
+    max_fare: int
+    rounding: str
+    day_pass_fare: int
+    category_discounts: dict[str, float]
+    demo_charge_enabled: bool
+    demo_charge_amount: int
+    max_payment_amount: int
+    demo_rules_note: str = "Illustrative demo concession rules"
+
+
+class FareConfigUpdateRequest(BaseModel):
+    """Admin update payload for fare rate and demo-charge settings."""
+
+    rate_per_km: float | None = Field(default=None, ge=1.0, le=50.0)
+    demo_charge_enabled: bool | None = None
+    demo_charge_amount: int | None = Field(default=None, ge=1, le=50)
+    max_payment_amount: int | None = Field(default=None, ge=1, le=5000)
+
+
+class ItineraryLegInput(BaseModel):
+    """A single route leg for POST /fare/calculate or order creation."""
+
+    route_id: int
+    from_stop_id: int
+    to_stop_id: int
+
+
+class FareCalculateRequest(BaseModel):
+    """Calculate fare for a specific multi-leg itinerary."""
+
+    legs: list[ItineraryLegInput] = Field(..., min_length=1)
+    category: str = "general"
+    passengers: int = Field(1, ge=1, le=10)
+
+
 class RouteLegOut(BaseModel):
     """A single route leg within a journey."""
 
     route: RouteOut
     stops: list[StopOut]
     estimated_minutes: float
+    distance_km: float = 0.0
+    fare: int = 0
 
 
 class DirectRouteResult(BaseModel):
@@ -76,6 +150,9 @@ class DirectRouteResult(BaseModel):
     type: Literal["direct"] = "direct"
     num_transfers: int = 0
     estimated_minutes: float = 0.0
+    total_km: float = 0.0
+    total_fare: int = 0
+    fare_breakdown: FareBreakdownOut | None = None
     route: RouteOut
     legs: list[RouteLegOut] = []
     transfer_stops: list[StopOut] = []
@@ -87,6 +164,9 @@ class TransferRouteResult(BaseModel):
     type: Literal["transfer"] = "transfer"
     num_transfers: int = 1
     estimated_minutes: float = 0.0
+    total_km: float = 0.0
+    total_fare: int = 0
+    fare_breakdown: FareBreakdownOut | None = None
     first_route: RouteOut | None = None
     second_route: RouteOut | None = None
     transfer_stop: StopOut | None = None
@@ -265,10 +345,13 @@ class CreateOrderRequest(BaseModel):
     """Request to create an idempotent fare/pass payment order."""
 
     item_type: Literal["single_ride", "day_pass", "test_1"] = "single_ride"
-    amount_inr: int = Field(..., ge=1)
+    amount_inr: int | None = Field(default=None, ge=1)
     idempotency_key: str = Field(..., min_length=4, max_length=128)
     origin_stop_id: int | None = None
     dest_stop_id: int | None = None
+    category: str = "general"
+    passengers: int = Field(1, ge=1, le=10)
+    itinerary_legs: list[ItineraryLegInput] | None = None
 
 
 class SubmitUtrRequest(BaseModel):
@@ -283,6 +366,11 @@ class TransitPassOut(BaseModel):
     pass_code: str
     item_label: str
     amount_inr: int
+    total_km: float = 0.0
+    calculated_fare_inr: int = 1
+    category: str = "general"
+    passengers: int = 1
+    itinerary_summary: str | None = None
     issued_at: datetime
     valid_until: datetime
     qr_payload: str
@@ -296,6 +384,12 @@ class PaymentOrderOut(BaseModel):
     item_type: str
     item_label: str
     amount_inr: int
+    calculated_fare_inr: int = 1
+    total_km: float = 0.0
+    category: str = "general"
+    passengers: int = 1
+    itinerary_summary: str | None = None
+    demo_charge_applied: bool = False
     status: str
     payment_mode: str
     payee_name: str
@@ -319,6 +413,11 @@ class AdminOrderOut(BaseModel):
     item_type: str
     item_label: str
     amount_inr: int
+    calculated_fare_inr: int = 1
+    total_km: float = 0.0
+    category: str = "general"
+    passengers: int = 1
+    itinerary_summary: str | None = None
     status: str
     payment_mode: str
     utr: str | None = None
@@ -341,6 +440,8 @@ class PaymentSettingsOut(BaseModel):
     merchant_name: str
     masked_upi_id: str
     max_payment_amount: int
+    demo_charge_enabled: bool = True
+    demo_charge_amount: int = 1
     has_static_qr: bool
     static_qr_url: str | None = None
 
@@ -362,5 +463,10 @@ class PassVerifyOut(BaseModel):
     reason: str | None = None
     pass_code: str | None = None
     item_label: str | None = None
+    total_km: float | None = None
+    calculated_fare_inr: int | None = None
+    category: str | None = None
+    passengers: int | None = None
+    itinerary_summary: str | None = None
     valid_until: datetime | None = None
 

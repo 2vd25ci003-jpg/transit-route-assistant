@@ -126,6 +126,11 @@ class PaymentOrder(Base):
     item_label = Column(String, nullable=False)
     origin_stop_id = Column(Integer, nullable=True)
     dest_stop_id = Column(Integer, nullable=True)
+    total_km = Column(Float, nullable=False, default=0.0)
+    category = Column(String, nullable=False, default="general")
+    passengers = Column(Integer, nullable=False, default=1)
+    calculated_fare_inr = Column(Integer, nullable=False, default=1)
+    itinerary_json = Column(String, nullable=True)
     amount_inr = Column(Integer, nullable=False)
     status = Column(
         String, nullable=False, default="CREATED"
@@ -154,6 +159,11 @@ class TransitPass(Base):
     pass_code = Column(String, unique=True, nullable=False, index=True)
     item_label = Column(String, nullable=False)
     amount_inr = Column(Integer, nullable=False)
+    total_km = Column(Float, nullable=False, default=0.0)
+    calculated_fare_inr = Column(Integer, nullable=False, default=1)
+    category = Column(String, nullable=False, default="general")
+    passengers = Column(Integer, nullable=False, default=1)
+    itinerary_json = Column(String, nullable=True)
     issued_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     valid_until = Column(DateTime, nullable=False)
     qr_payload = Column(String, nullable=False)

@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { BottomNav } from "@/components/BottomNav";
 import { DraggableSheet } from "@/components/DraggableSheet";
 import { GlassCard } from "@/components/GlassCard";
@@ -9,6 +9,7 @@ import { StopTimeline } from "@/components/StopTimeline";
 import { TopNav } from "@/components/TopNav";
 import { TransitMap } from "@/components/TransitMap";
 import { api } from "@/lib/api";
+import { localizeRouteName, localizeStopName, useI18n } from "@/lib/i18n";
 import {
   FAVORITE_ROUTES_KEY,
   getSimulatedCrowding,
@@ -23,15 +24,9 @@ import type {
   Stop,
 } from "@/lib/types";
 
-type RouteSortMode = "fastest" | "fewest_transfers" | "least_walking";
-
-function estimateFareInr(res: RouteSearchResult): number {
-  const totalStops = res.legs.reduce((acc, l) => acc + l.stops.length, 0);
-  return Math.min(35, 10 + Math.max(0, totalStops - 2) * 3);
-}
+type RouteSortMode = "fastest" | "cheapest" | "fewest_transfers" | "least_walking";
 
 function estimateWalkMin(res: RouteSearchResult): number {
-  // 2 min walk per transfer platform change + 3 min access walk
   return 3 + res.num_transfers * 2;
 }
 
@@ -52,9 +47,11 @@ function getNextDepartures(
 }
 
 function RoutesContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const fromParam = searchParams.get("from");
   const toParam = searchParams.get("to");
+  const { locale, t } = useI18n();
 
   const [routes, setRoutes] = useState<Route[]>([]);
   const [favoriteRouteIds, setFavoriteRouteIds] = useState<number[]>([]);
@@ -64,6 +61,9 @@ function RoutesContent() {
   const [searchResults, setSearchResults] = useState<RouteSearchResult[]>([]);
   const [originEtas, setOriginEtas] = useState<EtaItem[]>([]);
   const [sortMode, setSortMode] = useState<RouteSortMode>("fastest");
+  const [category, setCategory] = useState<string>("general");
+  const [passengers, setPassengers] = useState<number>(1);
+  const [expandedBreakdown, setExpandedBreakdown] = useState<number | null>(null);
   const [stops, setStops] = useState<Stop[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +81,12 @@ function RoutesContent() {
 
       if (fromParam && toParam) {
         const [found, etas] = await Promise.all([
-          api.searchRoutes(Number(fromParam), Number(toParam)),
+          api.searchRoutes(
+            Number(fromParam),
+            Number(toParam),
+            category,
+            passengers
+          ),
           api.getStopEta(Number(fromParam)).catch(() => [] as EtaItem[]),
         ]);
         setSearchResults(found);
@@ -111,7 +116,7 @@ function RoutesContent() {
   useEffect(() => {
     setFavoriteRouteIds(readIdList(FAVORITE_ROUTES_KEY));
     loadRoutesData();
-  }, [fromParam, toParam]);
+  }, [fromParam, toParam, category, passengers]);
 
   async function selectRoute(routeId: number) {
     try {
@@ -130,6 +135,12 @@ function RoutesContent() {
     if (sortMode === "fastest") {
       return a.estimated_minutes - b.estimated_minutes;
     }
+    if (sortMode === "cheapest") {
+      return (
+        (a.total_fare ?? 0) - (b.total_fare ?? 0) ||
+        a.estimated_minutes - b.estimated_minutes
+      );
+    }
     if (sortMode === "fewest_transfers") {
       return (
         a.num_transfers - b.num_transfers ||
@@ -145,12 +156,32 @@ function RoutesContent() {
   const minTime = searchResults.length
     ? Math.min(...searchResults.map((r) => r.estimated_minutes))
     : null;
+  const minFare = searchResults.length
+    ? Math.min(...searchResults.map((r) => r.total_fare ?? 9999))
+    : null;
   const minTransfers = searchResults.length
     ? Math.min(...searchResults.map((r) => r.num_transfers))
     : null;
   const minWalk = searchResults.length
     ? Math.min(...searchResults.map((r) => estimateWalkMin(r)))
     : null;
+
+  function handleBuyTicket(res: RouteSearchResult) {
+    if (!fromParam || !toParam) return;
+    const legsPayload = res.legs.map((l) => ({
+      route_id: l.route.id,
+      from_stop_id: l.stops[0].id,
+      to_stop_id: l.stops[l.stops.length - 1].id,
+    }));
+    const qs = new URLSearchParams({
+      from: fromParam,
+      to: toParam,
+      category,
+      passengers: String(passengers),
+      legs: JSON.stringify(legsPayload),
+    });
+    router.push(`/pay?${qs.toString()}`);
+  }
 
   const detailsPanel = (
     <div className="flex flex-col gap-4">
@@ -175,12 +206,13 @@ function RoutesContent() {
               Search Results ({searchResults.length})
             </h2>
             {searchResults.length > 0 && (
-              <div className="flex items-center gap-1 bg-surface-container rounded-lg p-0.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1 bg-surface-container rounded-lg p-0.5 text-[11px]">
                 {(
                   [
-                    ["fastest", "Fastest"],
-                    ["fewest_transfers", "Fewest Transfers"],
-                    ["least_walking", "Least Walking"],
+                    ["fastest", t("fastest")],
+                    ["cheapest", t("cheapest")],
+                    ["fewest_transfers", t("fewestTransfers")],
+                    ["least_walking", t("leastWalking")],
                   ] as const
                 ).map(([mode, label]) => (
                   <button
@@ -199,6 +231,46 @@ function RoutesContent() {
               </div>
             )}
           </div>
+
+          {/* Passenger Category & Count Selector */}
+          <div className="grid grid-cols-2 gap-2 text-xs bg-surface-container/80 p-2.5 rounded-xl border border-white/10">
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] uppercase tracking-wider text-on-surface-variant font-semibold">
+                {t("categoryLabel")}
+              </span>
+              <select
+                aria-label={t("categoryLabel")}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="h-9 px-2 rounded-lg bg-surface-container-lowest text-on-surface text-xs"
+              >
+                <option value="general">{t("catGeneral")}</option>
+                <option value="student">{t("catStudent")}</option>
+                <option value="senior">{t("catSenior")}</option>
+                <option value="differently_abled">
+                  {t("catDifferentlyAbled")}
+                </option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] uppercase tracking-wider text-on-surface-variant font-semibold">
+                {t("passengersLabel")}
+              </span>
+              <select
+                aria-label={t("passengersLabel")}
+                value={passengers}
+                onChange={(e) => setPassengers(Number(e.target.value))}
+                className="h-9 px-2 rounded-lg bg-surface-container-lowest text-on-surface text-xs"
+              >
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
           {loading ? (
             <div className="flex flex-col gap-2">
               {[1, 2].map((n) => (
@@ -222,14 +294,18 @@ function RoutesContent() {
                   : crowding === "Medium"
                   ? "bg-secondary/15 text-secondary"
                   : "bg-primary/15 text-primary";
-              const fareInr = estimateFareInr(res);
+              const totalKm = res.total_km ?? 0;
+              const fareInr = res.total_fare ?? 5;
+              const bd = res.fare_breakdown;
               const nextDeps = getNextDepartures(firstRouteId, originEtas);
               const isFastest =
                 minTime !== null && res.estimated_minutes === minTime;
+              const isCheapest = minFare !== null && fareInr === minFare;
               const isFewest =
                 minTransfers !== null && res.num_transfers === minTransfers;
               const isLeastWalk =
                 minWalk !== null && estimateWalkMin(res) === minWalk;
+              const isBdOpen = expandedBreakdown === idx;
 
               return (
                 <GlassCard
@@ -253,39 +329,46 @@ function RoutesContent() {
                       </span>
                       {isFastest && (
                         <span className="px-2 py-0.5 rounded bg-primary/15 text-primary text-[10px] font-bold">
-                          Fastest
+                          {t("fastest")}
+                        </span>
+                      )}
+                      {isCheapest && (
+                        <span className="px-2 py-0.5 rounded bg-green-500/15 text-green-400 text-[10px] font-bold">
+                          {t("cheapest")}
                         </span>
                       )}
                       {isFewest && res.num_transfers === 0 && (
                         <span className="px-2 py-0.5 rounded bg-secondary/15 text-secondary text-[10px] font-bold">
-                          Fewest Transfers
+                          {t("fewestTransfers")}
                         </span>
                       )}
                       {isLeastWalk && (
                         <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[10px] font-semibold">
-                          Least Walking
+                          {t("leastWalking")}
                         </span>
                       )}
                       {res.transfer_stops.length > 0 && (
                         <span className="text-xs text-tertiary font-semibold">
                           via{" "}
-                          {res.transfer_stops.map((ts) => ts.name).join(" → ")}
+                          {res.transfer_stops
+                            .map((ts) => localizeStopName(ts.name, locale))
+                            .join(" → ")}
                         </span>
                       )}
                     </div>
                     <span className="text-xs font-mono font-bold text-primary shrink-0">
-                      ~{Math.round(res.estimated_minutes)} min
+                      ~{Math.round(res.estimated_minutes)} {t("minUnit")}
                     </span>
                   </div>
 
-                  {/* Fare, Crowding, Next 3 Departures */}
+                  {/* Distance, Fare, Crowding, Next 3 Departures */}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-surface-container/70 px-2.5 py-1.5 rounded-lg">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold text-on-surface">
-                        Est. ₹{fareInr}
+                      <span className="font-mono font-bold text-on-surface">
+                        {totalKm.toFixed(1)} {t("kmUnit")} • ₹{fareInr}
                       </span>
                       <span className={`px-1.5 py-0.5 rounded font-semibold ${crowdClass}`}>
-                        {crowding} crowding
+                        {crowding}
                       </span>
                     </div>
                     <div className="text-on-surface-variant font-mono">
@@ -303,17 +386,83 @@ function RoutesContent() {
                       >
                         <div className="flex flex-col min-w-0">
                           <span className="text-xs font-semibold text-on-surface truncate">
-                            Leg {lIdx + 1}: {leg.route.name}
+                            Leg {lIdx + 1}: {localizeRouteName(leg.route.name, locale)}
                           </span>
                           <span className="text-[11px] text-on-surface-variant truncate">
-                            {leg.stops.map((s) => s.name).join(" → ")}
+                            {leg.stops
+                              .map((s) => localizeStopName(s.name, locale))
+                              .join(" → ")}
                           </span>
                         </div>
                         <span className="text-[11px] font-mono text-secondary shrink-0 ml-2">
+                          {(leg.distance_km ?? 0).toFixed(1)} km • ₹{leg.fare ?? 0} •{" "}
                           {Math.round(leg.estimated_minutes)}m
                         </span>
                       </button>
                     ))}
+                  </div>
+
+                  {/* Expandable Fare Breakdown & Buy Ticket CTA */}
+                  <div className="flex flex-col gap-2 pt-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedBreakdown(isBdOpen ? null : idx)
+                        }
+                        className="text-[11px] font-semibold text-secondary hover:underline"
+                      >
+                        {isBdOpen ? "▾" : "▸"} {t("fareBreakdown")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBuyTicket(res)}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-primary-container text-on-primary-container text-xs font-bold hover:opacity-90"
+                      >
+                        {t("buyTicketPay")} ₹{fareInr}
+                      </button>
+                    </div>
+
+                    {isBdOpen && bd && (
+                      <div className="p-2.5 rounded-xl bg-surface-container-lowest text-[11px] flex flex-col gap-1 font-mono">
+                        {bd.legs.map((bl, bi) => (
+                          <div key={bi} className="flex justify-between text-on-surface-variant">
+                            <span className="truncate mr-2">
+                              {bl.from_stop_name} → {bl.to_stop_name} ({bl.km} km × ₹{bd.rate_per_km}/km)
+                            </span>
+                            <span>₹{bl.fare}</span>
+                          </div>
+                        ))}
+                        {bd.min_fare_applied && (
+                          <div className="flex justify-between text-secondary">
+                            <span>{t("minFareApplied")}</span>
+                            <span>₹{bd.min_fare}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-on-surface-variant">
+                          <span>{t("roundingLabel")}</span>
+                          <span>{bd.rounding >= 0 ? `+₹${bd.rounding}` : `-₹${Math.abs(bd.rounding)}`}</span>
+                        </div>
+                        <div className="flex justify-between text-on-surface-variant">
+                          <span>
+                            {t("subtotalLabel")} ({bd.passengers} pax)
+                          </span>
+                          <span>₹{bd.subtotal}</span>
+                        </div>
+                        {bd.discount > 0 && (
+                          <div className="flex justify-between text-green-400">
+                            <span>
+                              {t("discountLabel")} ({bd.category} {bd.discount_pct}%)
+                            </span>
+                            <span>-₹{bd.discount}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between font-bold text-primary border-t border-white/10 pt-1 mt-0.5">
+                          <span>{t("youPay")}</span>
+                          <span>₹{bd.total_fare}</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </GlassCard>
               );

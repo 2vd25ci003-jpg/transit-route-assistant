@@ -22,6 +22,41 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     Base.metadata.create_all(bind=engine)
 
+    # Lightweight column migration for existing SQLite/Postgres payment tables
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in (
+            (
+                "payment_orders",
+                [
+                    ("total_km", "FLOAT DEFAULT 0.0 NOT NULL"),
+                    ("category", "VARCHAR DEFAULT 'general' NOT NULL"),
+                    ("passengers", "INTEGER DEFAULT 1 NOT NULL"),
+                    ("calculated_fare_inr", "INTEGER DEFAULT 1 NOT NULL"),
+                    ("itinerary_json", "VARCHAR"),
+                ],
+            ),
+            (
+                "transit_passes",
+                [
+                    ("total_km", "FLOAT DEFAULT 0.0 NOT NULL"),
+                    ("calculated_fare_inr", "INTEGER DEFAULT 1 NOT NULL"),
+                    ("category", "VARCHAR DEFAULT 'general' NOT NULL"),
+                    ("passengers", "INTEGER DEFAULT 1 NOT NULL"),
+                    ("itinerary_json", "VARCHAR"),
+                ],
+            ),
+        ):
+            if insp.has_table(table):
+                existing = {c["name"] for c in insp.get_columns(table)}
+                for col_name, col_def in cols:
+                    if col_name not in existing:
+                        conn.execute(
+                            text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
+                        )
+
     # Auto-train forecast model if missing and boardings exist
     project_root = Path(__file__).resolve().parent.parent.parent
     model_path = project_root / "ml" / "models" / "forecast_rf.joblib"
@@ -90,6 +125,7 @@ async def validation_exception_handler(
 
 from app.routers import (  # noqa: E402
     admin,
+    fare,
     forecast,
     optimize,
     payments,
@@ -100,6 +136,7 @@ from app.routers import (  # noqa: E402
 
 app.include_router(stops.router)
 app.include_router(routes.router)
+app.include_router(fare.router)
 app.include_router(vehicles.router)
 app.include_router(forecast.router)
 app.include_router(optimize.router)

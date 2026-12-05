@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 
 from app.config import (
     ADMIN_API_KEY,
-    MAX_PAYMENT_AMOUNT,
     MERCHANT_NAME,
     MERCHANT_UPI_ID,
     PAYMENT_MODE,
@@ -30,6 +29,7 @@ from app.routers.payments import (
     _STATIC_QR_JPG,
     _STATIC_QR_PNG,
     _UPLOAD_DIR,
+    _itinerary_summary_from_json,
     get_static_qr_path,
     refresh_order_expiry,
     sign_pass_data,
@@ -39,12 +39,15 @@ from app.schemas import (
     AdminOrderOut,
     AdminRejectRequest,
     BunchingExperimentOut,
+    FareConfigOut,
+    FareConfigUpdateRequest,
     HourlyDemandPoint,
     PaymentSettingsOut,
     PaymentsLedgerOut,
     RouteHeadwayOut,
     StopDemandOut,
 )
+from app.services.fare import fare_config
 from app.services.simulator import (
     load_route_geometries,
     realtime_simulator,
@@ -419,6 +422,36 @@ def reset_disruption(db: Session = Depends(get_db)) -> dict:
 _MAX_QR_BYTES = 1024 * 1024  # 1 MB
 
 
+@router.get("/fare-config", response_model=FareConfigOut)
+def get_admin_fare_config() -> FareConfigOut:
+    """Return current fare & demo-charge configuration."""
+    return FareConfigOut(
+        rate_per_km=fare_config.rate_per_km,
+        min_fare=fare_config.min_fare,
+        max_fare=fare_config.max_fare,
+        rounding=fare_config.rounding,
+        day_pass_fare=fare_config.day_pass_fare,
+        category_discounts=fare_config.category_discounts,
+        demo_charge_enabled=fare_config.demo_charge_enabled,
+        demo_charge_amount=fare_config.demo_charge_amount,
+        max_payment_amount=fare_config.max_payment_amount,
+    )
+
+
+@router.patch("/fare-config", response_model=FareConfigOut)
+def update_admin_fare_config(payload: FareConfigUpdateRequest) -> FareConfigOut:
+    """Update RATE_PER_KM or demo-charge settings (protected by X-Admin-Key)."""
+    if payload.rate_per_km is not None:
+        fare_config.rate_per_km = payload.rate_per_km
+    if payload.demo_charge_enabled is not None:
+        fare_config.demo_charge_enabled = payload.demo_charge_enabled
+    if payload.demo_charge_amount is not None:
+        fare_config.demo_charge_amount = payload.demo_charge_amount
+    if payload.max_payment_amount is not None:
+        fare_config.max_payment_amount = payload.max_payment_amount
+    return get_admin_fare_config()
+
+
 @router.get("/payment-settings", response_model=PaymentSettingsOut)
 def get_admin_payment_settings() -> PaymentSettingsOut:
     """Return payee name, masked UPI ID, and static QR status."""
@@ -427,7 +460,9 @@ def get_admin_payment_settings() -> PaymentSettingsOut:
         payment_mode=PAYMENT_MODE,
         merchant_name=MERCHANT_NAME,
         masked_upi_id=mask_upi_id(MERCHANT_UPI_ID),
-        max_payment_amount=MAX_PAYMENT_AMOUNT,
+        max_payment_amount=fare_config.max_payment_amount,
+        demo_charge_enabled=fare_config.demo_charge_enabled,
+        demo_charge_amount=fare_config.demo_charge_amount,
         has_static_qr=has_qr,
         static_qr_url="/payments/static-qr" if has_qr else None,
     )
@@ -470,6 +505,27 @@ async def upload_static_qr(
     return get_admin_payment_settings()
 
 
+def _to_admin_order_out(o: PaymentOrder) -> AdminOrderOut:
+    return AdminOrderOut(
+        order_code=o.order_code,
+        item_type=o.item_type,
+        item_label=o.item_label,
+        amount_inr=o.amount_inr,
+        calculated_fare_inr=o.calculated_fare_inr,
+        total_km=o.total_km,
+        category=o.category,
+        passengers=o.passengers,
+        itinerary_summary=_itinerary_summary_from_json(o.itinerary_json),
+        status=o.status,
+        payment_mode=o.payment_mode,
+        utr=o.utr,
+        rejection_reason=o.rejection_reason,
+        created_at=o.created_at,
+        expires_at=o.expires_at,
+        paid_at=o.paid_at,
+    )
+
+
 @router.get("/payments/orders", response_model=PaymentsLedgerOut)
 def list_admin_payment_orders(
     db: Session = Depends(get_db),
@@ -498,22 +554,7 @@ def list_admin_payment_orders(
         paid_orders_count=paid_count,
         pending_count=pending_count,
         total_orders_count=len(orders),
-        orders=[
-            AdminOrderOut(
-                order_code=o.order_code,
-                item_type=o.item_type,
-                item_label=o.item_label,
-                amount_inr=o.amount_inr,
-                status=o.status,
-                payment_mode=o.payment_mode,
-                utr=o.utr,
-                rejection_reason=o.rejection_reason,
-                created_at=o.created_at,
-                expires_at=o.expires_at,
-                paid_at=o.paid_at,
-            )
-            for o in orders
-        ],
+        orders=[_to_admin_order_out(o) for o in orders],
     )
 
 
@@ -536,19 +577,7 @@ def approve_payment_order(
         raise HTTPException(status_code=409, detail="Order has expired")
 
     if order.status == "PAID":
-        return AdminOrderOut(
-            order_code=order.order_code,
-            item_type=order.item_type,
-            item_label=order.item_label,
-            amount_inr=order.amount_inr,
-            status=order.status,
-            payment_mode=order.payment_mode,
-            utr=order.utr,
-            rejection_reason=order.rejection_reason,
-            created_at=order.created_at,
-            expires_at=order.expires_at,
-            paid_at=order.paid_at,
-        )
+        return _to_admin_order_out(order)
 
     if order.status != "PENDING_VERIFICATION":
         raise HTTPException(
@@ -572,11 +601,17 @@ def approve_payment_order(
             if order.item_type == "day_pass"
             else now + timedelta(hours=4)
         )
+        summary = _itinerary_summary_from_json(order.itinerary_json)
         qr_payload, sig = sign_pass_data(
             pass_code=pass_code,
             order_code=order.order_code,
             amount_inr=order.amount_inr,
             valid_until=valid_until,
+            total_km=order.total_km,
+            calculated_fare_inr=order.calculated_fare_inr,
+            category=order.category,
+            passengers=order.passengers,
+            itinerary_summary=summary,
         )
         db.add(
             TransitPass(
@@ -584,6 +619,11 @@ def approve_payment_order(
                 pass_code=pass_code,
                 item_label=order.item_label,
                 amount_inr=order.amount_inr,
+                total_km=order.total_km,
+                calculated_fare_inr=order.calculated_fare_inr,
+                category=order.category,
+                passengers=order.passengers,
+                itinerary_json=order.itinerary_json,
                 issued_at=now,
                 valid_until=valid_until,
                 qr_payload=qr_payload,
@@ -593,19 +633,7 @@ def approve_payment_order(
 
     db.commit()
     db.refresh(order)
-    return AdminOrderOut(
-        order_code=order.order_code,
-        item_type=order.item_type,
-        item_label=order.item_label,
-        amount_inr=order.amount_inr,
-        status=order.status,
-        payment_mode=order.payment_mode,
-        utr=order.utr,
-        rejection_reason=order.rejection_reason,
-        created_at=order.created_at,
-        expires_at=order.expires_at,
-        paid_at=order.paid_at,
-    )
+    return _to_admin_order_out(order)
 
 
 @router.post("/payments/orders/{order_code}/reject", response_model=AdminOrderOut)
@@ -636,16 +664,4 @@ def reject_payment_order(
     )
     db.commit()
     db.refresh(order)
-    return AdminOrderOut(
-        order_code=order.order_code,
-        item_type=order.item_type,
-        item_label=order.item_label,
-        amount_inr=order.amount_inr,
-        status=order.status,
-        payment_mode=order.payment_mode,
-        utr=order.utr,
-        rejection_reason=order.rejection_reason,
-        created_at=order.created_at,
-        expires_at=order.expires_at,
-        paid_at=order.paid_at,
-    )
+    return _to_admin_order_out(order)

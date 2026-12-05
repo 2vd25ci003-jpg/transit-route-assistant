@@ -18,7 +18,6 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.config import (
-    MAX_PAYMENT_AMOUNT,
     MERCHANT_NAME,
     MERCHANT_UPI_ID,
     PAYMENT_MODE,
@@ -29,11 +28,13 @@ from app.database import get_db
 from app.models import PaymentOrder, TransitPass
 from app.schemas import (
     CreateOrderRequest,
+    FareCalculateRequest,
     PassVerifyOut,
     PaymentOrderOut,
     SubmitUtrRequest,
     TransitPassOut,
 )
+from app.services.fare import fare_config
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 
@@ -89,12 +90,22 @@ def sign_pass_data(
     order_code: str,
     amount_inr: int,
     valid_until: datetime,
+    total_km: float = 0.0,
+    calculated_fare_inr: int = 1,
+    category: str = "general",
+    passengers: int = 1,
+    itinerary_summary: str | None = None,
 ) -> tuple[str, str]:
     """Create HMAC-SHA256 signed QR payload token and signature."""
     payload_obj = {
         "pass_code": pass_code,
         "order_code": order_code,
         "amount_inr": amount_inr,
+        "total_km": total_km,
+        "calculated_fare_inr": calculated_fare_inr,
+        "category": category,
+        "passengers": passengers,
+        "itinerary_summary": itinerary_summary or "",
         "valid_until": valid_until.isoformat(),
     }
     raw_json = json.dumps(payload_obj, separators=(",", ":"), sort_keys=True)
@@ -115,6 +126,11 @@ def verify_pass_token(token: str, now: datetime | None = None) -> PassVerifyOut:
         pass_code = str(data.get("pass_code", ""))
         order_code = str(data.get("order_code", ""))
         amount_inr = int(data.get("amount_inr", 0))
+        total_km = float(data.get("total_km", 0.0))
+        calculated_fare_inr = int(data.get("calculated_fare_inr", amount_inr))
+        category = str(data.get("category", "general"))
+        passengers = int(data.get("passengers", 1))
+        itinerary_summary = str(data.get("itinerary_summary", ""))
         valid_until_str = str(data.get("valid_until", ""))
         valid_until = datetime.fromisoformat(valid_until_str)
     except Exception:
@@ -124,6 +140,11 @@ def verify_pass_token(token: str, now: datetime | None = None) -> PassVerifyOut:
         "pass_code": pass_code,
         "order_code": order_code,
         "amount_inr": amount_inr,
+        "total_km": total_km,
+        "calculated_fare_inr": calculated_fare_inr,
+        "category": category,
+        "passengers": passengers,
+        "itinerary_summary": itinerary_summary,
         "valid_until": valid_until.isoformat(),
     }
     raw_json = json.dumps(payload_obj, separators=(",", ":"), sort_keys=True)
@@ -142,12 +163,22 @@ def verify_pass_token(token: str, now: datetime | None = None) -> PassVerifyOut:
             valid=False,
             reason="Pass expired",
             pass_code=pass_code,
+            total_km=total_km,
+            calculated_fare_inr=calculated_fare_inr,
+            category=category,
+            passengers=passengers,
+            itinerary_summary=itinerary_summary or None,
             valid_until=valid_until,
         )
 
     return PassVerifyOut(
         valid=True,
         pass_code=pass_code,
+        total_km=total_km,
+        calculated_fare_inr=calculated_fare_inr,
+        category=category,
+        passengers=passengers,
+        itinerary_summary=itinerary_summary or None,
         valid_until=valid_until,
     )
 
@@ -161,6 +192,22 @@ def refresh_order_expiry(order: PaymentOrder, db: Session) -> None:
             db.refresh(order)
 
 
+def _itinerary_summary_from_json(raw_json: str | None) -> str | None:
+    if not raw_json:
+        return None
+    try:
+        legs = json.loads(raw_json)
+        if not legs:
+            return None
+        parts = [
+            f"{l['route_name']}: {l['from_stop_name']} → {l['to_stop_name']} ({l['km']} km)"
+            for l in legs
+        ]
+        return " | ".join(parts)
+    except Exception:
+        return None
+
+
 def serialize_order(order: PaymentOrder) -> PaymentOrderOut:
     """Serialize a PaymentOrder safely (masking UPI ID and UTR)."""
     now = datetime.utcnow()
@@ -170,6 +217,7 @@ def serialize_order(order: PaymentOrder) -> PaymentOrderOut:
 
     static_qr = get_static_qr_path() is not None
     utr_last4 = order.utr[-4:] if order.utr and len(order.utr) >= 4 else None
+    summary = _itinerary_summary_from_json(order.itinerary_json)
 
     pass_out = None
     if order.status == "PAID" and order.issued_pass is not None:
@@ -178,6 +226,11 @@ def serialize_order(order: PaymentOrder) -> PaymentOrderOut:
             pass_code=p.pass_code,
             item_label=p.item_label,
             amount_inr=p.amount_inr,
+            total_km=p.total_km,
+            calculated_fare_inr=p.calculated_fare_inr,
+            category=p.category,
+            passengers=p.passengers,
+            itinerary_summary=_itinerary_summary_from_json(p.itinerary_json),
             issued_at=p.issued_at,
             valid_until=p.valid_until,
             qr_payload=p.qr_payload,
@@ -189,6 +242,12 @@ def serialize_order(order: PaymentOrder) -> PaymentOrderOut:
         item_type=order.item_type,
         item_label=order.item_label,
         amount_inr=order.amount_inr,
+        calculated_fare_inr=order.calculated_fare_inr,
+        total_km=order.total_km,
+        category=order.category,
+        passengers=order.passengers,
+        itinerary_summary=summary,
+        demo_charge_applied=(order.amount_inr != order.calculated_fare_inr),
         status=order.status,
         payment_mode=order.payment_mode,
         payee_name=MERCHANT_NAME,
@@ -208,7 +267,7 @@ def serialize_order(order: PaymentOrder) -> PaymentOrderOut:
 
 def _item_label_for(item_type: str, amount_inr: int) -> str:
     if item_type == "day_pass":
-        return "Hubli-Dharwad Day Pass"
+        return f"Hubli-Dharwad Day Pass (Rs {amount_inr})"
     if item_type == "test_1":
         return "Demo Test Ticket (Rs 1)"
     return f"Single Ride Ticket (Rs {amount_inr})"
@@ -222,7 +281,10 @@ def get_public_payment_config() -> dict:
         "payment_mode": PAYMENT_MODE,
         "payee_name": MERCHANT_NAME,
         "masked_upi_id": mask_upi_id(MERCHANT_UPI_ID),
-        "max_payment_amount": MAX_PAYMENT_AMOUNT,
+        "max_payment_amount": fare_config.max_payment_amount,
+        "demo_charge_enabled": fare_config.demo_charge_enabled,
+        "demo_charge_amount": fare_config.demo_charge_amount,
+        "day_pass_fare": fare_config.day_pass_fare,
         "has_static_qr": static_qr,
         "static_qr_url": "/payments/static-qr" if static_qr else None,
     }
@@ -244,17 +306,11 @@ def create_payment_order(
     request: Request,
     db: Session = Depends(get_db),
 ) -> PaymentOrderOut:
-    """Create an idempotent UPI QR payment order (10-minute expiry)."""
+    """Create an idempotent UPI QR payment order with server-side fare computation."""
     client_ip = request.client.host if request.client else "unknown"
     _check_rate(_create_buckets, client_ip, _CREATE_LIMIT)
 
-    if payload.amount_inr < 1 or payload.amount_inr > MAX_PAYMENT_AMOUNT:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Amount must be between Rs 1 and Rs {MAX_PAYMENT_AMOUNT}",
-        )
-
-    # Idempotent lookup
+    # Idempotent lookup first
     existing = (
         db.query(PaymentOrder)
         .filter(PaymentOrder.idempotency_key == payload.idempotency_key)
@@ -264,16 +320,83 @@ def create_payment_order(
         refresh_order_expiry(existing, db)
         return serialize_order(existing)
 
+    # Recompute fare server-side (never trust client amount_inr for itineraries/passes)
+    total_km = 0.0
+    itinerary_json: str | None = None
+    cat = payload.category if payload.category in fare_config.category_discounts else "general"
+    pax = max(1, min(10, payload.passengers))
+
+    if payload.item_type == "test_1":
+        calculated_fare = 1
+        charged_amount = 1
+    elif payload.item_type == "day_pass":
+        calculated_fare = fare_config.day_pass_fare
+        charged_amount = (
+            fare_config.demo_charge_amount
+            if fare_config.demo_charge_enabled
+            else calculated_fare
+        )
+    else:
+        # single_ride: compute from itinerary_legs or origin/dest stops
+        from app.routers.fare import calculate_itinerary_fare, estimate_fare
+
+        if payload.itinerary_legs:
+            bd = calculate_itinerary_fare(
+                FareCalculateRequest(
+                    legs=payload.itinerary_legs,
+                    category=cat,
+                    passengers=pax,
+                ),
+                db=db,
+            )
+            total_km = bd.total_km
+            calculated_fare = bd.total_fare
+            itinerary_json = json.dumps([l.model_dump() for l in bd.legs])
+        elif payload.origin_stop_id is not None and payload.dest_stop_id is not None:
+            bd = estimate_fare(
+                from_stop_id=payload.origin_stop_id,
+                to_stop_id=payload.dest_stop_id,
+                category=cat,
+                passengers=pax,
+                db=db,
+            )
+            total_km = bd.total_km
+            calculated_fare = bd.total_fare
+            itinerary_json = json.dumps([l.model_dump() for l in bd.legs])
+        else:
+            # Generic single ride without stop pair -> min_fare * pax
+            calculated_fare = fare_config.min_fare * pax
+
+        charged_amount = (
+            fare_config.demo_charge_amount
+            if fare_config.demo_charge_enabled
+            else calculated_fare
+        )
+
+    if charged_amount < 1 or charged_amount > fare_config.max_payment_amount:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Charged amount Rs {charged_amount} exceeds MAX_PAYMENT_AMOUNT "
+                f"(Rs {fare_config.max_payment_amount}). Enable Demo Charge mode in Admin or increase MAX_PAYMENT_AMOUNT."
+            ),
+        )
+
     now = datetime.utcnow()
     order_code = f"ORD-{now.strftime('%H%M%S')}-{secrets.token_hex(3).upper()}"
     order = PaymentOrder(
         order_code=order_code,
         idempotency_key=payload.idempotency_key,
         item_type=payload.item_type,
-        item_label=_item_label_for(payload.item_type, payload.amount_inr),
+        item_label=_item_label_for(payload.item_type, calculated_fare),
         origin_stop_id=payload.origin_stop_id,
         dest_stop_id=payload.dest_stop_id,
-        amount_inr=payload.amount_inr,
+        total_km=total_km,
+        category=cat,
+        passengers=pax,
+        calculated_fare_inr=calculated_fare,
+        itinerary_json=itinerary_json,
+        amount_inr=charged_amount,
         status="CREATED",
         payment_mode=PAYMENT_MODE,
         created_at=now,
