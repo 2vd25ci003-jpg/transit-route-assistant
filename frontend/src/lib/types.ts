@@ -184,3 +184,74 @@ export interface BenchmarkResults {
     under_1s: boolean;
   };
 }
+
+export interface TransitPass {
+  pass_code: string;
+  item_label: string;
+  amount_inr: number;
+  issued_at: string;
+  valid_until: string;
+  qr_payload: string;
+  signature: string;
+}
+
+export interface PaymentOrder {
+  order_code: string;
+  item_type: string;
+  item_label: string;
+  amount_inr: number;
+  status: "CREATED" | "PENDING_VERIFICATION" | "PAID" | "REJECTED" | "EXPIRED";
+  payment_mode: "demo" | "upi_qr";
+  payee_name: string;
+  masked_upi_id: string;
+  upi_uri: string | null;
+  has_static_qr: boolean;
+  static_qr_url: string | null;
+  utr_last4: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+  expires_at: string;
+  paid_at: string | null;
+  seconds_remaining: number;
+  issued_pass: TransitPass | null;
+}
+
+export interface PaymentConfig {
+  payment_mode: "demo" | "upi_qr";
+  payee_name: string;
+  masked_upi_id: string;
+  max_payment_amount: number;
+  has_static_qr: boolean;
+  static_qr_url: string | null;
+}
+
+export interface AdminPaymentOrder {
+  order_code: string;
+  item_type: string;
+  item_label: string;
+  amount_inr: number;
+  status: "CREATED" | "PENDING_VERIFICATION" | "PAID" | "REJECTED" | "EXPIRED";
+  payment_mode: string;
+  utr: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+  expires_at: string;
+  paid_at: string | null;
+}
+
+export interface PaymentsLedger {
+  today_collected_inr: number;
+  paid_orders_count: number;
+  pending_count: number;
+  total_orders_count: number;
+  orders: AdminPaymentOrder[];
+}
+
+export interface PaymentSettings {
+  payment_mode: "demo" | "upi_qr";
+  merchant_name: string;
+  masked_upi_id: string;
+  max_payment_amount: number;
+  has_static_qr: boolean;
+  static_qr_url: string | null;
+}

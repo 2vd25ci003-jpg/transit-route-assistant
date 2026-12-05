@@ -387,23 +387,28 @@ function RoutesContent() {
         />
       )}
 
-      {/* Out-of-scope Fare badge */}
-      <div className="p-3.5 rounded-xl bg-surface-container flex items-center justify-between opacity-70">
+      {/* Smart Fare & Pass UPI QR CTA */}
+      <a
+        href="/pay"
+        className="p-3.5 rounded-xl bg-surface-container border border-primary/25 hover:bg-surface-container-high flex items-center justify-between transition-colors"
+      >
         <div className="flex items-center gap-2.5">
-          <span className="material-symbols-outlined text-secondary text-[20px]">
-            contactless
+          <span className="material-symbols-outlined text-primary text-[20px]">
+            qr_code_2
           </span>
           <div className="flex flex-col">
             <span className="text-sm font-semibold text-on-surface">
               Smart Fare &amp; Pass
             </span>
-            <span className="text-xs text-on-surface-variant">Coming soon</span>
+            <span className="text-xs text-on-surface-variant">
+              Pay via UPI QR (Demo / Manual Verify)
+            </span>
           </div>
         </div>
-        <span className="text-xs px-2 py-0.5 rounded bg-surface-container-high text-outline">
-          Future Scope
+        <span className="text-xs px-2.5 py-1 rounded-lg bg-primary text-on-primary font-semibold">
+          Pay Now
         </span>
-      </div>
+      </a>
     </div>
   );
 

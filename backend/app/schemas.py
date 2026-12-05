@@ -255,3 +255,112 @@ class BunchingExperimentOut(BaseModel):
     with_holding: BunchingExperimentArmOut
     std_reduction_pct: float
 
+
+# ---------------------------------------------------------------------------
+# Smart Fare & Pass UPI Payments
+# ---------------------------------------------------------------------------
+
+
+class CreateOrderRequest(BaseModel):
+    """Request to create an idempotent fare/pass payment order."""
+
+    item_type: Literal["single_ride", "day_pass", "test_1"] = "single_ride"
+    amount_inr: int = Field(..., ge=1)
+    idempotency_key: str = Field(..., min_length=4, max_length=128)
+    origin_stop_id: int | None = None
+    dest_stop_id: int | None = None
+
+
+class SubmitUtrRequest(BaseModel):
+    """12-digit UTR submitted by passenger after paying via UPI."""
+
+    utr: str = Field(..., min_length=12, max_length=12)
+
+
+class TransitPassOut(BaseModel):
+    """HMAC-signed transit pass issued once per PAID order."""
+
+    pass_code: str
+    item_label: str
+    amount_inr: int
+    issued_at: datetime
+    valid_until: datetime
+    qr_payload: str
+    signature: str
+
+
+class PaymentOrderOut(BaseModel):
+    """Public/passenger representation of a payment order (UPI ID masked)."""
+
+    order_code: str
+    item_type: str
+    item_label: str
+    amount_inr: int
+    status: str
+    payment_mode: str
+    payee_name: str
+    masked_upi_id: str
+    upi_uri: str | None = None
+    has_static_qr: bool = False
+    static_qr_url: str | None = None
+    utr_last4: str | None = None
+    rejection_reason: str | None = None
+    created_at: datetime
+    expires_at: datetime
+    paid_at: datetime | None = None
+    seconds_remaining: int = 0
+    issued_pass: TransitPassOut | None = None
+
+
+class AdminOrderOut(BaseModel):
+    """Admin view of a payment order including full UTR for manual verification."""
+
+    order_code: str
+    item_type: str
+    item_label: str
+    amount_inr: int
+    status: str
+    payment_mode: str
+    utr: str | None = None
+    rejection_reason: str | None = None
+    created_at: datetime
+    expires_at: datetime
+    paid_at: datetime | None = None
+
+
+class AdminRejectRequest(BaseModel):
+    """Optional rejection reason provided by admin."""
+
+    reason: str = Field("UTR not found in bank statement", min_length=2, max_length=200)
+
+
+class PaymentSettingsOut(BaseModel):
+    """Safe payment configuration summary (UPI ID masked)."""
+
+    payment_mode: str
+    merchant_name: str
+    masked_upi_id: str
+    max_payment_amount: int
+    has_static_qr: bool
+    static_qr_url: str | None = None
+
+
+class PaymentsLedgerOut(BaseModel):
+    """Admin payments ledger with daily totals and order history."""
+
+    today_collected_inr: int
+    paid_orders_count: int
+    pending_count: int
+    total_orders_count: int
+    orders: list[AdminOrderOut]
+
+
+class PassVerifyOut(BaseModel):
+    """Result of verifying an HMAC-signed pass QR token."""
+
+    valid: bool
+    reason: str | None = None
+    pass_code: str | None = None
+    item_label: str | None = None
+    valid_until: datetime | None = None
+

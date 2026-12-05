@@ -113,3 +113,51 @@ class Boarding(Base):
     def __repr__(self) -> str:
         return f"<Boarding stop={self.stop_id} count={self.count}>"
 
+
+class PaymentOrder(Base):
+    """Smart Fare & Pass UPI QR payment order with 10-minute expiry."""
+
+    __tablename__ = "payment_orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_code = Column(String, unique=True, nullable=False, index=True)
+    idempotency_key = Column(String, unique=True, nullable=False, index=True)
+    item_type = Column(String, nullable=False)  # single_ride | day_pass | test_1
+    item_label = Column(String, nullable=False)
+    origin_stop_id = Column(Integer, nullable=True)
+    dest_stop_id = Column(Integer, nullable=True)
+    amount_inr = Column(Integer, nullable=False)
+    status = Column(
+        String, nullable=False, default="CREATED"
+    )  # CREATED | PENDING_VERIFICATION | PAID | REJECTED | EXPIRED
+    utr = Column(String, nullable=True, index=True)
+    rejection_reason = Column(String, nullable=True)
+    payment_mode = Column(String, nullable=False, default="demo")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    paid_at = Column(DateTime, nullable=True)
+
+    issued_pass = relationship(
+        "TransitPass", back_populates="order", uselist=False
+    )
+
+
+class TransitPass(Base):
+    """Signed pass/ticket issued once per PAID PaymentOrder."""
+
+    __tablename__ = "transit_passes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(
+        Integer, ForeignKey("payment_orders.id"), unique=True, nullable=False
+    )
+    pass_code = Column(String, unique=True, nullable=False, index=True)
+    item_label = Column(String, nullable=False)
+    amount_inr = Column(Integer, nullable=False)
+    issued_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    valid_until = Column(DateTime, nullable=False)
+    qr_payload = Column(String, nullable=False)
+    signature = Column(String, nullable=False)
+
+    order = relationship("PaymentOrder", back_populates="issued_pass")
+

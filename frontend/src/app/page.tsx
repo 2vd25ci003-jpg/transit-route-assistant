@@ -199,15 +199,14 @@ export default function HomePage() {
           <div className="grid grid-cols-4 gap-2">
             <button
               type="button"
-              disabled
-              title="Coming soon"
-              className="flex flex-col items-center justify-center min-h-[64px] p-2 bg-surface-container/60 rounded-xl opacity-55 cursor-not-allowed text-center"
+              onClick={() => router.push("/pay")}
+              className="flex flex-col items-center justify-center min-h-[64px] p-2 bg-surface-container/80 backdrop-blur-md border border-white/10 rounded-xl hover:bg-surface-container-high transition-colors text-center"
             >
-              <span className="material-symbols-outlined text-[20px] text-outline mb-1">
-                contactless
+              <span className="material-symbols-outlined text-[20px] text-primary mb-1">
+                qr_code_2
               </span>
-              <span className="text-[11px] text-on-surface-variant leading-tight">
-                {t("comingSoon")}
+              <span className="text-[11px] text-on-surface leading-tight">
+                {t("smartFarePass")}
               </span>
             </button>
 

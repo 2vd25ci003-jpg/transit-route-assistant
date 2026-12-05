@@ -5,23 +5,43 @@ from __future__ import annotations
 import json
 import statistics
 from collections import defaultdict, deque
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
+import secrets
 import time
 
 import numpy as np
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 from sqlalchemy import extract, func
 from sqlalchemy.orm import Session
 
-from app.config import ADMIN_API_KEY
+from app.config import (
+    ADMIN_API_KEY,
+    MAX_PAYMENT_AMOUNT,
+    MERCHANT_NAME,
+    MERCHANT_UPI_ID,
+    PAYMENT_MODE,
+    mask_upi_id,
+)
 from app.database import get_db
-from app.models import Boarding, Route, Stop, Trip, VehiclePosition
+from app.models import Boarding, PaymentOrder, Route, Stop, TransitPass, Trip, VehiclePosition
 from app.routers.forecast import _get_model
+from app.routers.payments import (
+    _STATIC_QR_JPG,
+    _STATIC_QR_PNG,
+    _UPLOAD_DIR,
+    get_static_qr_path,
+    refresh_order_expiry,
+    sign_pass_data,
+)
 from app.schemas import (
     AdminAnalyticsOut,
+    AdminOrderOut,
+    AdminRejectRequest,
     BunchingExperimentOut,
     HourlyDemandPoint,
+    PaymentSettingsOut,
+    PaymentsLedgerOut,
     RouteHeadwayOut,
     StopDemandOut,
 )
@@ -390,3 +410,242 @@ def reset_disruption(db: Session = Depends(get_db)) -> dict:
         else 0
     )
     return {"simulated": True, "active_vehicles": count, "message": "Simulator reset to nominal."}
+
+
+# ---------------------------------------------------------------------------
+# Admin Payment Settings, Verification & Ledger
+# ---------------------------------------------------------------------------
+
+_MAX_QR_BYTES = 1024 * 1024  # 1 MB
+
+
+@router.get("/payment-settings", response_model=PaymentSettingsOut)
+def get_admin_payment_settings() -> PaymentSettingsOut:
+    """Return payee name, masked UPI ID, and static QR status."""
+    has_qr = get_static_qr_path() is not None
+    return PaymentSettingsOut(
+        payment_mode=PAYMENT_MODE,
+        merchant_name=MERCHANT_NAME,
+        masked_upi_id=mask_upi_id(MERCHANT_UPI_ID),
+        max_payment_amount=MAX_PAYMENT_AMOUNT,
+        has_static_qr=has_qr,
+        static_qr_url="/payments/static-qr" if has_qr else None,
+    )
+
+
+@router.post("/payment-settings/static-qr", response_model=PaymentSettingsOut)
+async def upload_static_qr(
+    file: UploadFile = File(...),
+) -> PaymentSettingsOut:
+    """Upload fallback static UPI QR image (PNG or JPG, < 1 MB)."""
+    if file.content_type not in ("image/png", "image/jpeg", "image/jpg"):
+        raise HTTPException(
+            status_code=422,
+            detail="Static QR must be a PNG or JPG image.",
+        )
+
+    raw = await file.read()
+    if len(raw) == 0 or len(raw) >= _MAX_QR_BYTES:
+        raise HTTPException(
+            status_code=422,
+            detail="Static QR image must be non-empty and under 1 MB.",
+        )
+
+    is_png = raw.startswith(b"\x89PNG\r\n\x1a\n")
+    is_jpg = raw.startswith(b"\xff\xd8\xff")
+    if not (is_png or is_jpg):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid image file signature. Upload a valid PNG or JPG.",
+        )
+
+    _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    # Remove any previous static QR
+    for old in (_STATIC_QR_PNG, _STATIC_QR_JPG):
+        if old.exists():
+            old.unlink()
+
+    target = _STATIC_QR_PNG if is_png else _STATIC_QR_JPG
+    target.write_bytes(raw)
+    return get_admin_payment_settings()
+
+
+@router.get("/payments/orders", response_model=PaymentsLedgerOut)
+def list_admin_payment_orders(
+    db: Session = Depends(get_db),
+) -> PaymentsLedgerOut:
+    """List all payment orders, today's collected total, and pending count."""
+    orders = (
+        db.query(PaymentOrder)
+        .order_by(PaymentOrder.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    for o in orders:
+        refresh_order_expiry(o, db)
+
+    today = datetime.utcnow().date()
+    today_collected = sum(
+        o.amount_inr
+        for o in orders
+        if o.status == "PAID" and o.paid_at is not None and o.paid_at.date() == today
+    )
+    paid_count = sum(1 for o in orders if o.status == "PAID")
+    pending_count = sum(1 for o in orders if o.status == "PENDING_VERIFICATION")
+
+    return PaymentsLedgerOut(
+        today_collected_inr=today_collected,
+        paid_orders_count=paid_count,
+        pending_count=pending_count,
+        total_orders_count=len(orders),
+        orders=[
+            AdminOrderOut(
+                order_code=o.order_code,
+                item_type=o.item_type,
+                item_label=o.item_label,
+                amount_inr=o.amount_inr,
+                status=o.status,
+                payment_mode=o.payment_mode,
+                utr=o.utr,
+                rejection_reason=o.rejection_reason,
+                created_at=o.created_at,
+                expires_at=o.expires_at,
+                paid_at=o.paid_at,
+            )
+            for o in orders
+        ],
+    )
+
+
+@router.post("/payments/orders/{order_code}/approve", response_model=AdminOrderOut)
+def approve_payment_order(
+    order_code: str,
+    db: Session = Depends(get_db),
+) -> AdminOrderOut:
+    """Approve a PENDING_VERIFICATION order -> PAID and issue pass once."""
+    order = (
+        db.query(PaymentOrder)
+        .filter(PaymentOrder.order_code == order_code)
+        .first()
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    refresh_order_expiry(order, db)
+    if order.status == "EXPIRED":
+        raise HTTPException(status_code=409, detail="Order has expired")
+
+    if order.status == "PAID":
+        return AdminOrderOut(
+            order_code=order.order_code,
+            item_type=order.item_type,
+            item_label=order.item_label,
+            amount_inr=order.amount_inr,
+            status=order.status,
+            payment_mode=order.payment_mode,
+            utr=order.utr,
+            rejection_reason=order.rejection_reason,
+            created_at=order.created_at,
+            expires_at=order.expires_at,
+            paid_at=order.paid_at,
+        )
+
+    if order.status != "PENDING_VERIFICATION":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Order cannot be approved from state {order.status}",
+        )
+
+    now = datetime.utcnow()
+    order.status = "PAID"
+    order.paid_at = now
+    order.rejection_reason = None
+
+    # Issue pass only once per order
+    existing_pass = (
+        db.query(TransitPass).filter(TransitPass.order_id == order.id).first()
+    )
+    if existing_pass is None:
+        pass_code = f"PASS-{secrets.token_hex(4).upper()}"
+        valid_until = (
+            now + timedelta(hours=24)
+            if order.item_type == "day_pass"
+            else now + timedelta(hours=4)
+        )
+        qr_payload, sig = sign_pass_data(
+            pass_code=pass_code,
+            order_code=order.order_code,
+            amount_inr=order.amount_inr,
+            valid_until=valid_until,
+        )
+        db.add(
+            TransitPass(
+                order_id=order.id,
+                pass_code=pass_code,
+                item_label=order.item_label,
+                amount_inr=order.amount_inr,
+                issued_at=now,
+                valid_until=valid_until,
+                qr_payload=qr_payload,
+                signature=sig,
+            )
+        )
+
+    db.commit()
+    db.refresh(order)
+    return AdminOrderOut(
+        order_code=order.order_code,
+        item_type=order.item_type,
+        item_label=order.item_label,
+        amount_inr=order.amount_inr,
+        status=order.status,
+        payment_mode=order.payment_mode,
+        utr=order.utr,
+        rejection_reason=order.rejection_reason,
+        created_at=order.created_at,
+        expires_at=order.expires_at,
+        paid_at=order.paid_at,
+    )
+
+
+@router.post("/payments/orders/{order_code}/reject", response_model=AdminOrderOut)
+def reject_payment_order(
+    order_code: str,
+    payload: AdminRejectRequest | None = None,
+    db: Session = Depends(get_db),
+) -> AdminOrderOut:
+    """Reject a PENDING_VERIFICATION order with a reason so user can retry."""
+    order = (
+        db.query(PaymentOrder)
+        .filter(PaymentOrder.order_code == order_code)
+        .first()
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    refresh_order_expiry(order, db)
+    if order.status != "PENDING_VERIFICATION":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Order cannot be rejected from state {order.status}",
+        )
+
+    order.status = "REJECTED"
+    order.rejection_reason = (
+        payload.reason if payload else "UTR not found in bank statement"
+    )
+    db.commit()
+    db.refresh(order)
+    return AdminOrderOut(
+        order_code=order.order_code,
+        item_type=order.item_type,
+        item_label=order.item_label,
+        amount_inr=order.amount_inr,
+        status=order.status,
+        payment_mode=order.payment_mode,
+        utr=order.utr,
+        rejection_reason=order.rejection_reason,
+        created_at=order.created_at,
+        expires_at=order.expires_at,
+        paid_at=order.paid_at,
+    )

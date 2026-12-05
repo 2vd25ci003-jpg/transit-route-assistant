@@ -14,6 +14,8 @@ import type {
   BenchmarkResults,
   ForecastResponse,
   OptimizeResponse,
+  PaymentSettings,
+  PaymentsLedger,
   Stop,
   Vehicle,
 } from "@/lib/types";
@@ -42,24 +44,39 @@ export default function AdminDashboardPage() {
   const [disruptBreakdown, setDisruptBreakdown] = useState<boolean>(false);
   const [disruptLoading, setDisruptLoading] = useState<boolean>(false);
   const [disruptMsg, setDisruptMsg] = useState<string | null>(null);
+  const [paymentSettings, setPaymentSettings] =
+    useState<PaymentSettings | null>(null);
+  const [paymentsLedger, setPaymentsLedger] =
+    useState<PaymentsLedger | null>(null);
+  const [rejectReason, setRejectReason] = useState<string>(
+    "UTR not found in bank statement"
+  );
+  const [payActionLoading, setPayActionLoading] = useState<string | null>(null);
+  const [newPaymentHighlight, setNewPaymentHighlight] =
+    useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   async function loadDashboard(keyOverride?: string) {
     const activeKey = keyOverride ?? adminKey;
     if (!activeKey) return;
     try {
-      const [aData, vData, bData, eData, sData] = await Promise.all([
-        api.getAdminAnalytics(activeKey),
-        api.getVehicles(),
-        api.getBenchmarkResults(activeKey).catch(() => null),
-        api.getBunchingExperiment(activeKey).catch(() => null),
-        api.getStops().catch(() => []),
-      ]);
+      const [aData, vData, bData, eData, sData, psData, plData] =
+        await Promise.all([
+          api.getAdminAnalytics(activeKey),
+          api.getVehicles(),
+          api.getBenchmarkResults(activeKey).catch(() => null),
+          api.getBunchingExperiment(activeKey).catch(() => null),
+          api.getStops().catch(() => []),
+          api.getAdminPaymentSettings(activeKey).catch(() => null),
+          api.getAdminPaymentsLedger(activeKey).catch(() => null),
+        ]);
       setAnalytics(aData);
       setVehicles(vData);
       setBenchmarks(bData);
       setExperiment(eData);
       setStops(sData);
+      setPaymentSettings(psData);
+      setPaymentsLedger(plData);
       if (aData.stop_demands.length > 0) {
         const firstId = aData.stop_demands[0].stop_id;
         setSelectedStopId((prev) => prev || firstId);
@@ -121,6 +138,108 @@ export default function AdminDashboardPage() {
       .then(setForecast)
       .catch(() => setForecast(null));
   }, [selectedStopId]);
+
+  // Auto-refresh pending payments every 4 seconds with chime/highlight on new arrivals
+  useEffect(() => {
+    if (!authenticated || !adminKey) return;
+    const timer = setInterval(async () => {
+      try {
+        const nextLedger = await api.getAdminPaymentsLedger(adminKey);
+        setPaymentsLedger((prev) => {
+          if (prev && nextLedger.pending_count > prev.pending_count) {
+            setNewPaymentHighlight(true);
+            setTimeout(() => setNewPaymentHighlight(false), 5000);
+            try {
+              const ctx = new AudioContext();
+              const osc = ctx.createOscillator();
+              osc.frequency.value = 880;
+              osc.connect(ctx.destination);
+              osc.start();
+              osc.stop(ctx.currentTime + 0.12);
+            } catch {
+              // ignore audio policy errors
+            }
+          }
+          return nextLedger;
+        });
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [authenticated, adminKey]);
+
+  async function handleApprovePayment(orderCode: string) {
+    try {
+      setPayActionLoading(orderCode);
+      await api.approvePaymentOrder(orderCode, adminKey);
+      const nextLedger = await api.getAdminPaymentsLedger(adminKey);
+      setPaymentsLedger(nextLedger);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to approve payment"
+      );
+    } finally {
+      setPayActionLoading(null);
+    }
+  }
+
+  async function handleRejectPayment(orderCode: string) {
+    try {
+      setPayActionLoading(orderCode);
+      await api.rejectPaymentOrder(
+        orderCode,
+        rejectReason.trim() || "UTR not found in bank statement",
+        adminKey
+      );
+      const nextLedger = await api.getAdminPaymentsLedger(adminKey);
+      setPaymentsLedger(nextLedger);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to reject payment"
+      );
+    } finally {
+      setPayActionLoading(null);
+    }
+  }
+
+  async function handleStaticQrUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const updated = await api.uploadStaticQr(file, adminKey);
+      setPaymentSettings(updated);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to upload static QR"
+      );
+    }
+  }
+
+  function handleExportPaymentsCsv() {
+    if (!paymentsLedger) return;
+    const rows = [
+      ["order_code", "item_label", "amount_inr", "status", "utr", "created_at", "paid_at"],
+      ...paymentsLedger.orders.map((o) => [
+        o.order_code,
+        `"${o.item_label.replace(/"/g, '""')}"`,
+        String(o.amount_inr),
+        o.status,
+        o.utr ?? "",
+        o.created_at,
+        o.paid_at ?? "",
+      ]),
+    ];
+    const csv = rows.map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "transit-payments-ledger.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   async function handleOptimize() {
     if (!analytics || analytics.stop_demands.length < 2) return;
@@ -1029,6 +1148,197 @@ export default function AdminDashboardPage() {
                     Disruption Active (Simulated)
                   </div>
                   <div className="mt-0.5">{disruptMsg}</div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* UPI Payments Verification, Ledger & Settings */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Pending Payments & Ledger */}
+            <div
+              className={`lg:col-span-8 bg-surface-container-low rounded-xl p-5 flex flex-col gap-4 border ${
+                newPaymentHighlight
+                  ? "border-secondary shadow-lg"
+                  : "border-white/5"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-on-surface">
+                    UPI Payments Verification &amp; Ledger
+                  </h2>
+                  <p className="text-xs text-on-surface-variant">
+                    Auto-refreshes every 4s • Manual UTR approval issues signed pass QR
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportPaymentsCsv}
+                  className="px-3 py-1.5 rounded-lg bg-surface-container text-xs font-semibold text-on-surface hover:bg-surface-container-high"
+                >
+                  Export Payments CSV
+                </button>
+              </div>
+
+              {paymentsLedger && (
+                <div className="grid grid-cols-3 gap-3 text-xs">
+                  <div className="bg-surface-container p-3 rounded-lg">
+                    <div className="text-on-surface-variant">Today Collected</div>
+                    <div className="text-lg font-bold text-primary font-mono">
+                      ₹{paymentsLedger.today_collected_inr}
+                    </div>
+                  </div>
+                  <div className="bg-surface-container p-3 rounded-lg">
+                    <div className="text-on-surface-variant">Paid Orders</div>
+                    <div className="text-lg font-bold text-on-surface font-mono">
+                      {paymentsLedger.paid_orders_count}
+                    </div>
+                  </div>
+                  <div className="bg-surface-container p-3 rounded-lg">
+                    <div className="text-on-surface-variant">Pending Verify</div>
+                    <div className="text-lg font-bold text-secondary font-mono">
+                      {paymentsLedger.pending_count}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-on-surface-variant shrink-0">
+                  Reject reason:
+                </span>
+                <input
+                  type="text"
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  className="flex-1 h-9 px-2.5 rounded-lg bg-surface-container-lowest border border-white/10 text-on-surface"
+                />
+              </div>
+
+              <div className="flex flex-col gap-2 max-h-72 overflow-y-auto">
+                {(paymentsLedger?.orders ?? []).length === 0 ? (
+                  <div className="p-4 rounded-xl bg-surface-container text-xs text-on-surface-variant">
+                    No UPI payment orders yet.
+                  </div>
+                ) : (
+                  (paymentsLedger?.orders ?? []).map((o) => (
+                    <div
+                      key={o.order_code}
+                      className="p-3 rounded-xl bg-surface-container flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <div className="font-semibold text-on-surface flex items-center gap-2">
+                          <span className="font-mono">{o.order_code}</span>
+                          <span className="text-primary font-mono font-bold">
+                            ₹{o.amount_inr}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              o.status === "PAID"
+                                ? "bg-primary/20 text-primary"
+                                : o.status === "PENDING_VERIFICATION"
+                                ? "bg-secondary/20 text-secondary"
+                                : "bg-tertiary/20 text-tertiary"
+                            }`}
+                          >
+                            {o.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-on-surface-variant font-mono">
+                          {o.item_label} • UTR: {o.utr ?? "—"} •{" "}
+                          {new Date(o.created_at + "Z").toLocaleTimeString()}
+                        </div>
+                      </div>
+
+                      {o.status === "PENDING_VERIFICATION" && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={payActionLoading === o.order_code}
+                            onClick={() => handleApprovePayment(o.order_code)}
+                            className="px-3 py-1.5 rounded-lg bg-primary text-on-primary font-semibold hover:opacity-90 disabled:opacity-50"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={payActionLoading === o.order_code}
+                            onClick={() => handleRejectPayment(o.order_code)}
+                            className="px-3 py-1.5 rounded-lg bg-tertiary text-on-tertiary font-semibold hover:opacity-90 disabled:opacity-50"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* UPI Payment Settings & Static QR Upload */}
+            <div className="lg:col-span-4 bg-surface-container-low rounded-xl p-5 flex flex-col gap-3 border border-white/5 text-xs">
+              <div>
+                <h2 className="text-base font-semibold text-on-surface">
+                  UPI Payment Settings
+                </h2>
+                <p className="text-xs text-on-surface-variant">
+                  Payee info is masked for security
+                </p>
+              </div>
+
+              {paymentSettings && (
+                <div className="bg-surface-container rounded-xl p-3 flex flex-col gap-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-on-surface-variant">Mode:</span>
+                    <span className="font-mono font-bold text-secondary">
+                      {paymentSettings.payment_mode}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-on-surface-variant">Payee Name:</span>
+                    <span className="font-semibold text-on-surface">
+                      {paymentSettings.merchant_name}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-on-surface-variant">Masked UPI:</span>
+                    <span className="font-mono text-on-surface">
+                      {paymentSettings.masked_upi_id}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-on-surface-variant">Max Amount:</span>
+                    <span className="font-mono text-on-surface">
+                      ₹{paymentSettings.max_payment_amount}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <label className="flex flex-col gap-1.5">
+                <span className="font-semibold text-on-surface-variant">
+                  Upload Fallback Static QR (PNG/JPG &lt; 1 MB)
+                </span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={handleStaticQrUpload}
+                  className="text-xs text-on-surface-variant file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-primary-container file:text-on-primary-container file:font-semibold"
+                />
+              </label>
+
+              {paymentSettings?.has_static_qr && paymentSettings.static_qr_url && (
+                <div className="flex flex-col items-center gap-1 bg-surface-container p-2 rounded-xl">
+                  <img
+                    src={`${CONFIG.apiUrl}${paymentSettings.static_qr_url}?t=${Date.now()}`}
+                    alt="Uploaded Static QR"
+                    className="w-28 h-28 object-contain bg-white rounded p-1"
+                  />
+                  <span className="text-[10px] text-primary">
+                    Static QR active
+                  </span>
                 </div>
               )}
             </div>

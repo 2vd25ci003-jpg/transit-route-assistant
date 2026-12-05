@@ -1,11 +1,16 @@
 import { CONFIG } from "./config";
 import type {
   AdminAnalytics,
+  AdminPaymentOrder,
   BenchmarkResults,
   EtaItem,
   ForecastResponse,
   NearbyStop,
   OptimizeResponse,
+  PaymentConfig,
+  PaymentOrder,
+  PaymentSettings,
+  PaymentsLedger,
   Route,
   RouteDetail,
   RouteSearchResult,
@@ -200,4 +205,93 @@ export const api = {
       method: "POST",
       headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
     }),
+
+  // --- Smart Fare & Pass UPI Payments ---
+
+  getPaymentConfig: (): Promise<PaymentConfig> =>
+    apiFetch<PaymentConfig>("/payments/config"),
+
+  createPaymentOrder: (payload: {
+    item_type: "single_ride" | "day_pass" | "test_1";
+    amount_inr: number;
+    idempotency_key: string;
+    origin_stop_id?: number | null;
+    dest_stop_id?: number | null;
+  }): Promise<PaymentOrder> =>
+    apiFetch<PaymentOrder>("/payments/orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getPaymentOrder: (orderCode: string): Promise<PaymentOrder> =>
+    apiFetch<PaymentOrder>(`/payments/orders/${encodeURIComponent(orderCode)}`),
+
+  submitOrderUtr: (orderCode: string, utr: string): Promise<PaymentOrder> =>
+    apiFetch<PaymentOrder>(
+      `/payments/orders/${encodeURIComponent(orderCode)}/submit-utr`,
+      {
+        method: "POST",
+        body: JSON.stringify({ utr }),
+      }
+    ),
+
+  getAdminPaymentSettings: (adminKey?: string): Promise<PaymentSettings> =>
+    apiFetch<PaymentSettings>("/admin/payment-settings", {
+      headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+    }),
+
+  uploadStaticQr: async (
+    file: File,
+    adminKey?: string
+  ): Promise<PaymentSettings> => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch(`${CONFIG.apiUrl}/admin/payment-settings/static-qr`, {
+      method: "POST",
+      headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+      body: form,
+    });
+    if (!res.ok) {
+      let msg = `Upload failed (${res.status})`;
+      try {
+        const body = (await res.json()) as { error?: string };
+        if (body.error) msg = body.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return (await res.json()) as PaymentSettings;
+  },
+
+  getAdminPaymentsLedger: (adminKey?: string): Promise<PaymentsLedger> =>
+    apiFetch<PaymentsLedger>("/admin/payments/orders", {
+      headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+    }),
+
+  approvePaymentOrder: (
+    orderCode: string,
+    adminKey?: string
+  ): Promise<AdminPaymentOrder> =>
+    apiFetch<AdminPaymentOrder>(
+      `/admin/payments/orders/${encodeURIComponent(orderCode)}/approve`,
+      {
+        method: "POST",
+        headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+      }
+    ),
+
+  rejectPaymentOrder: (
+    orderCode: string,
+    reason: string,
+    adminKey?: string
+  ): Promise<AdminPaymentOrder> =>
+    apiFetch<AdminPaymentOrder>(
+      `/admin/payments/orders/${encodeURIComponent(orderCode)}/reject`,
+      {
+        method: "POST",
+        headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+        body: JSON.stringify({ reason }),
+      }
+    ),
 };

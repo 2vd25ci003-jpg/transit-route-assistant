@@ -29,7 +29,34 @@ _IS_PROD: bool = bool(
     or os.getenv("ENV", "").lower() == "production"
 )
 
-ADMIN_API_KEY: str = os.getenv(
+ADMIN_API_KEY: str = os.getenv("ADMIN_KEY") or os.getenv(
     "ADMIN_API_KEY",
     "" if _IS_PROD else "transit-admin-dev-key",
 )
+
+# ---------------------------------------------------------------------------
+# UPI QR Payment Settings (college demo: owner UPI + manual verification)
+# ---------------------------------------------------------------------------
+
+MERCHANT_UPI_ID: str = os.getenv("MERCHANT_UPI_ID", "").strip()
+MERCHANT_NAME: str = os.getenv("MERCHANT_NAME", "TransitAI Demo").strip() or "TransitAI Demo"
+QR_SIGNING_KEY: str = os.getenv(
+    "QR_SIGNING_KEY",
+    "" if _IS_PROD else "transit-qr-dev-signing-key",
+)
+MAX_PAYMENT_AMOUNT: int = max(1, int(os.getenv("MAX_PAYMENT_AMOUNT", "50")))
+
+_RAW_PAYMENT_MODE: str = os.getenv("PAYMENT_MODE", "").strip().lower()
+if _RAW_PAYMENT_MODE == "upi_qr" and MERCHANT_UPI_ID:
+    PAYMENT_MODE: str = "upi_qr"
+else:
+    PAYMENT_MODE = "demo"
+
+
+def mask_upi_id(vpa: str) -> str:
+    """Return a masked UPI ID (e.g. 'ab***@okicici') safe for UI and logs."""
+    if not vpa or "@" not in vpa:
+        return "Not configured"
+    user, handle = vpa.split("@", 1)
+    prefix = user[:2] if len(user) >= 2 else user[:1]
+    return f"{prefix}***@{handle}"

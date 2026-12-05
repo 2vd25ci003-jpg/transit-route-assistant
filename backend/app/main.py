@@ -88,13 +88,22 @@ async def validation_exception_handler(
 
 # ---- Routers ------------------------------------------------------------
 
-from app.routers import admin, forecast, optimize, routes, stops, vehicles  # noqa: E402
+from app.routers import (  # noqa: E402
+    admin,
+    forecast,
+    optimize,
+    payments,
+    routes,
+    stops,
+    vehicles,
+)
 
 app.include_router(stops.router)
 app.include_router(routes.router)
 app.include_router(vehicles.router)
 app.include_router(forecast.router)
 app.include_router(optimize.router)
+app.include_router(payments.router)
 app.include_router(admin.router)
 
 
