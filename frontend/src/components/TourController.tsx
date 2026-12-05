@@ -20,6 +20,15 @@ import {
   pickText,
 } from "@/lib/tutorialContent";
 
+function findVisibleElement(selector: string): Element | undefined {
+  if (typeof document === "undefined") return undefined;
+  const matches = Array.from(document.querySelectorAll(selector));
+  return matches.find((el) => {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
+}
+
 export function TourController() {
   const pathname = usePathname();
   const router = useRouter();
@@ -30,9 +39,12 @@ export function TourController() {
   const startTour = useCallback(
     (mode: "passenger" | "operator") => {
       if (typeof window === "undefined") return;
+      const isHome = window.location.pathname === "/";
       const rawSteps =
         mode === "operator" ? OPERATOR_TOUR_STEPS : PASSENGER_TOUR_STEPS;
-      const presentSteps = filterPresentSteps(rawSteps);
+      const presentSteps = filterPresentSteps(rawSteps, (sel) =>
+        Boolean(findVisibleElement(sel))
+      );
       if (presentSteps.length === 0) return;
 
       const reducedMotion = window.matchMedia(
@@ -51,7 +63,7 @@ export function TourController() {
         nextBtnText: locale === "kn" ? "ಮುಂದೆ →" : "Next →",
         prevBtnText: locale === "kn" ? "← ಹಿಂದೆ" : "← Back",
         doneBtnText:
-          mode === "passenger" && pathname === "/"
+          mode === "passenger" && isHome
             ? locale === "kn"
               ? "ಮಾರ್ಗಗಳಿಗೆ ಮುಂದುವರಿಸಿ →"
               : "See Routes →"
@@ -63,7 +75,7 @@ export function TourController() {
             ? "{{current}} / {{total}}"
             : "{{current}} of {{total}}",
         steps: presentSteps.map((s) => ({
-          element: s.element,
+          element: findVisibleElement(s.element) ?? s.element,
           popover: {
             title: pickText(s.title, locale),
             description: pickText(s.description, locale),
@@ -74,7 +86,7 @@ export function TourController() {
         onNextClick: (_el, _step, opts) => {
           if (
             mode === "passenger" &&
-            pathname === "/" &&
+            isHome &&
             opts.state.activeIndex === presentSteps.length - 1
           ) {
             window.sessionStorage.setItem("transit_tour_resume_routes", "1");
