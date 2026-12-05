@@ -42,11 +42,35 @@ export const PASSENGER_TOUR_STEPS: TourStepDef[] = [
     },
   },
   {
+    id: "favorite-stop",
+    element: '[data-tour="nearby-star"]',
+    title: {
+      en: "3. Favorite a Stop",
+      kn: "3. ನೆಚ್ಚಿನ ನಿಲ್ದಾಣವನ್ನು ಉಳಿಸಿ",
+    },
+    description: {
+      en: "Tap the star icon on any nearby stop to save it locally for one-tap access on your next visit.",
+      kn: "ಮುಂದಿನ ಭೇಟಿಯಲ್ಲಿ ತಕ್ಷಣ ಬಳಸಲು ಯಾವುದೇ ನಿಲ್ದಾಣದ ನಕ್ಷತ್ರ ಐಕಾನ್ ಒತ್ತಿ ಉಳಿಸಿ.",
+    },
+  },
+  {
+    id: "map-and-live",
+    element: '[data-tour="nav-map-live"]',
+    title: {
+      en: "4. Open 3D Map & Live Buses",
+      kn: "4. 3D ನಕ್ಷೆ ಮತ್ತು ಲೈವ್ ಬಸ್ಸುಗಳನ್ನು ತೆರೆಯಿರಿ",
+    },
+    description: {
+      en: "Explore the 3D Map or Live Fleet Radar to watch simulated buses and stop ETAs update in real time.",
+      kn: "ಸಿಮ್ಯುಲೇಟೆಡ್ ಬಸ್ಸುಗಳು ಮತ್ತು ನಿಲ್ದಾಣದ ಸಮಯವನ್ನು ನೋಡಲು 3D ನಕ್ಷೆ ಅಥವಾ ಲೈವ್ ರಾಡಾರ್ ತೆರೆಯಿರಿ.",
+    },
+  },
+  {
     id: "compare-options",
     element: '[data-tour="route-sort-pills"]',
     title: {
-      en: "3. Compare Route Options",
-      kn: "3. ಮಾರ್ಗ ಆಯ್ಕೆಗಳನ್ನು ಹೋಲಿಸಿ",
+      en: "5. Compare Route Options",
+      kn: "5. ಮಾರ್ಗ ಆಯ್ಕೆಗಳನ್ನು ಹೋಲಿಸಿ",
     },
     description: {
       en: "Sort by Fastest, Cheapest, Fewest Transfers, or Least Walking to pick the trip that suits you.",
@@ -57,36 +81,12 @@ export const PASSENGER_TOUR_STEPS: TourStepDef[] = [
     id: "read-km-fare",
     element: '[data-tour="route-fare-card"]',
     title: {
-      en: "4. Read Distance & Fare",
-      kn: "4. ದೂರ ಮತ್ತು ದರವನ್ನು ನೋಡಿ",
+      en: "6. Read Distance & Fare",
+      kn: "6. ದೂರ ಮತ್ತು ದರವನ್ನು ನೋಡಿ",
     },
     description: {
       en: "Each card shows road distance (km), calculated fare (₹5/km), and an expandable Fare Breakdown.",
       kn: "ಪ್ರತಿ ಕಾರ್ಡ್ ರಸ್ತೆ ದೂರ (ಕಿ.ಮೀ), ದರ (₹5/ಕಿ.ಮೀ) ಮತ್ತು ವಿಸ್ತರಿಸಬಹುದಾದ ದರ ವಿವರಣೆಯನ್ನು ತೋರಿಸುತ್ತದೆ.",
-    },
-  },
-  {
-    id: "map-and-live",
-    element: '[data-tour="nav-map-live"]',
-    title: {
-      en: "5. Open 3D Map & Live Buses",
-      kn: "5. 3D ನಕ್ಷೆ ಮತ್ತು ಲೈವ್ ಬಸ್ಸುಗಳನ್ನು ತೆರೆಯಿರಿ",
-    },
-    description: {
-      en: "Explore the 3D Map or Live Fleet Radar to watch simulated buses and stop ETAs update in real time.",
-      kn: "ಸಿಮ್ಯುಲೇಟೆಡ್ ಬಸ್ಸುಗಳು ಮತ್ತು ನಿಲ್ದಾಣದ ಸಮಯವನ್ನು ನೋಡಲು 3D ನಕ್ಷೆ ಅಥವಾ ಲೈವ್ ರಾಡಾರ್ ತೆರೆಯಿರಿ.",
-    },
-  },
-  {
-    id: "favorite-stop",
-    element: '[data-tour="nearby-star"]',
-    title: {
-      en: "6. Favorite a Stop",
-      kn: "6. ನೆಚ್ಚಿನ ನಿಲ್ದಾಣವನ್ನು ಉಳಿಸಿ",
-    },
-    description: {
-      en: "Tap the star icon on any nearby stop to save it locally for one-tap access on your next visit.",
-      kn: "ಮುಂದಿನ ಭೇಟಿಯಲ್ಲಿ ತಕ್ಷಣ ಬಳಸಲು ಯಾವುದೇ ನಿಲ್ದಾಣದ ನಕ್ಷತ್ರ ಐಕಾನ್ ಒತ್ತಿ ಉಳಿಸಿ.",
     },
   },
   {

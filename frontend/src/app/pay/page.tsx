@@ -526,6 +526,15 @@ function PayContent() {
                 <div className="text-xs font-mono font-bold text-primary">
                   {order.issued_pass.pass_code}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(order.issued_pass!.qr_payload);
+                  }}
+                  className="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-surface-bright text-[11px] font-semibold text-on-surface"
+                >
+                  {locale === "kn" ? "QR ಟೋಕನ್ ನಕಲಿಸಿ" : "Copy QR Token"}
+                </button>
                 {order.issued_pass.itinerary_summary && (
                   <div className="text-[11px] text-on-surface">
                     {order.issued_pass.itinerary_summary}

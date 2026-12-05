@@ -134,9 +134,21 @@ def test_utr_validation_duplicate_rejection_and_approval_flow(client, test_engin
     assert polled["issued_pass"] is not None
     token = polled["issued_pass"]["qr_payload"]
 
-    # Verify pass signature: valid, tampered, expired
+    # Verify pass signature: valid by JSON token AND by PASS-* code
     v_ok = client.get("/payments/passes/verify", params={"token": token}).json()
     assert v_ok["valid"] is True
+
+    v_code = client.get(
+        "/payments/passes/verify",
+        params={"token": polled["issued_pass"]["pass_code"]},
+    ).json()
+    assert v_code["valid"] is True
+    assert v_code["pass_code"] == polled["issued_pass"]["pass_code"]
+
+    v_missing = client.get(
+        "/payments/passes/verify", params={"token": "PASS-NOTEXIST"}
+    ).json()
+    assert v_missing["valid"] is False
 
     tampered_obj = json.loads(token)
     tampered_obj["amount_inr"] = 999

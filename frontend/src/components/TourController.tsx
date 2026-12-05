@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { driver, type Driver } from "driver.js";
 import "driver.js/dist/driver.css";
 import { useI18n } from "@/lib/i18n";
@@ -22,6 +22,7 @@ import {
 
 export function TourController() {
   const pathname = usePathname();
+  const router = useRouter();
   const { locale } = useI18n();
   const driverRef = useRef<Driver | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
@@ -49,7 +50,14 @@ export function TourController() {
         stageRadius: 12,
         nextBtnText: locale === "kn" ? "ಮುಂದೆ →" : "Next →",
         prevBtnText: locale === "kn" ? "← ಹಿಂದೆ" : "← Back",
-        doneBtnText: locale === "kn" ? "ಮುಗಿದಿದೆ" : "Done",
+        doneBtnText:
+          mode === "passenger" && pathname === "/"
+            ? locale === "kn"
+              ? "ಮಾರ್ಗಗಳಿಗೆ ಮುಂದುವರಿಸಿ →"
+              : "See Routes →"
+            : locale === "kn"
+            ? "ಮುಗಿದಿದೆ"
+            : "Done",
         progressText:
           locale === "kn"
             ? "{{current}} / {{total}}"
@@ -63,6 +71,19 @@ export function TourController() {
             align: "start",
           },
         })),
+        onNextClick: (_el, _step, opts) => {
+          if (
+            mode === "passenger" &&
+            pathname === "/" &&
+            opts.state.activeIndex === presentSteps.length - 1
+          ) {
+            window.sessionStorage.setItem("transit_tour_resume_routes", "1");
+            drv.destroy();
+            router.push("/routes?from=1&to=10");
+            return;
+          }
+          drv.moveNext();
+        },
         onDestroyed: () => {
           const doneKey =
             mode === "operator"
@@ -80,6 +101,18 @@ export function TourController() {
     },
     [locale]
   );
+
+  // Resume passenger tour automatically on /routes after Home steps
+  useEffect(() => {
+    if (pathname === "/routes") {
+      const resume = window.sessionStorage.getItem("transit_tour_resume_routes");
+      if (resume === "1") {
+        window.sessionStorage.removeItem("transit_tour_resume_routes");
+        const timer = window.setTimeout(() => startTour("passenger"), 900);
+        return () => window.clearTimeout(timer);
+      }
+    }
+  }, [pathname, startTour]);
 
   // Show first-visit prompt on passenger pages
   useEffect(() => {

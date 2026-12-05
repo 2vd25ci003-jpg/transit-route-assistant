@@ -491,7 +491,18 @@ def submit_utr(
 
 @router.get("/passes/verify", response_model=PassVerifyOut)
 def verify_pass_endpoint(
-    token: str = Query(..., description="Signed pass QR JSON token"),
+    token: str = Query(..., description="Signed pass QR JSON token or PASS-XXXXXXXX code"),
+    db: Session = Depends(get_db),
 ) -> PassVerifyOut:
-    """Verify an HMAC-signed transit pass QR token."""
-    return verify_pass_token(token)
+    """Verify an HMAC-signed transit pass QR token or look up a PASS-* code."""
+    clean = token.strip()
+    if clean.upper().startswith("PASS-"):
+        p = (
+            db.query(TransitPass)
+            .filter(TransitPass.pass_code == clean.upper())
+            .first()
+        )
+        if p is None:
+            return PassVerifyOut(valid=False, reason="Pass code not found")
+        return verify_pass_token(p.qr_payload)
+    return verify_pass_token(clean)

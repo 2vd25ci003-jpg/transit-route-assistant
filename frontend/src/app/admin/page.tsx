@@ -1567,7 +1567,7 @@ export default function AdminDashboardPage() {
                 rows={3}
                 value={qrVerifyInput}
                 onChange={(e) => setQrVerifyInput(e.target.value)}
-                placeholder='{"pass_code":"PASS-...","sig":"..."}'
+                placeholder="Enter Pass Code (e.g. PASS-F5DF50B2) or paste signed QR JSON"
                 className="p-2.5 rounded-lg bg-surface-container-lowest border border-white/10 font-mono text-[11px] text-on-surface"
               />
 
