@@ -48,8 +48,15 @@ export function TransitIntro() {
     setIsReadyForEntry,
     setLowQuality,
     enterApp,
+    replayIntro,
     toggleSound,
   } = useIntroSequence();
+
+  useEffect(() => {
+    const onReplay = () => replayIntro();
+    window.addEventListener("transit:replay-intro", onReplay);
+    return () => window.removeEventListener("transit:replay-intro", onReplay);
+  }, [replayIntro]);
 
   const [exiting, setExiting] = useState(false);
   const [sceneFailed, setSceneFailed] = useState(false);

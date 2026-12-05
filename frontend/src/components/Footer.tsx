@@ -30,6 +30,13 @@ export function Footer() {
         <Link href="/admin" className="hover:text-primary">
           {locale === "kn" ? "ನಿರ್ವಾಹಕ" : "Admin"}
         </Link>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("transit:replay-intro"))}
+          className="hover:text-primary font-semibold"
+        >
+          {locale === "kn" ? "ಪರಿಚಯ ಮರುಪ್ಲೇ" : "Replay Intro"}
+        </button>
       </nav>
     </footer>
   );
