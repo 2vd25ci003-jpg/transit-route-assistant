@@ -77,6 +77,7 @@ export function TransitMap({
 
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [liteMode, setLiteMode] = useState(false);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [routeGeoJson, setRouteGeoJson] = useState<
     Record<string, [number, number][]>
   >({});
@@ -111,6 +112,22 @@ export function TransitMap({
   // Initialize MapLibre GL JS + Deck.gl MapboxOverlay once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+
+    // Check WebGL support before initializing MapLibre
+    try {
+      const testCanvas = document.createElement("canvas");
+      const hasGl = Boolean(
+        window.WebGLRenderingContext &&
+          (testCanvas.getContext("webgl2") || testCanvas.getContext("webgl"))
+      );
+      if (!hasGl) {
+        setWebglUnavailable(true);
+        return;
+      }
+    } catch {
+      setWebglUnavailable(true);
+      return;
+    }
 
     // Point MapLibre's Web Worker to public/maplibre-gl-worker.js for Next.js Webpack compatibility
     setWorkerUrl("/maplibre-gl-worker.js");
@@ -507,6 +524,35 @@ export function TransitMap({
       overlayRef.current.setProps({ layers });
     }
   }, [layers]);
+
+  if (webglUnavailable) {
+    return (
+      <div
+        className={`relative w-full ${heightClass} rounded-2xl overflow-y-auto bg-surface-container-lowest border border-outline-variant/30 shadow-xl p-4 flex flex-col gap-3`}
+      >
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-primary">
+            2D Fallback View (WebGL unavailable)
+          </span>
+          <span className="text-[11px] text-on-surface-variant">
+            {stops.length} stops • {vehicles.length} simulated buses
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {stops.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onSelectStop?.(s)}
+              className="px-2.5 py-1.5 rounded-lg bg-surface-container text-xs text-on-surface hover:bg-surface-container-high"
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

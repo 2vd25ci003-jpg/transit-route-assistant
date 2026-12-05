@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { GlassCard } from "@/components/GlassCard";
-import { useI18n } from "@/lib/i18n";
+import { localizeStopName, useI18n } from "@/lib/i18n";
 import type { Stop } from "@/lib/types";
 
 interface SearchCardProps {
@@ -24,13 +24,17 @@ export function SearchCard({
   onSwap,
   onSearch,
 }: SearchCardProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [filterText, setFilterText] = useState("");
   const quickStops = stops.slice(0, 4);
   const filteredStops = filterText.trim()
-    ? stops.filter((s) =>
-        s.name.toLowerCase().includes(filterText.trim().toLowerCase())
-      )
+    ? stops.filter((s) => {
+        const q = filterText.trim().toLowerCase();
+        return (
+          s.name.toLowerCase().includes(q) ||
+          localizeStopName(s.name, locale).toLowerCase().includes(q)
+        );
+      })
     : stops;
 
   return (
@@ -107,7 +111,7 @@ export function SearchCard({
                   value={s.id}
                   className="bg-surface-container text-on-surface"
                 >
-                  {s.name}
+                  {localizeStopName(s.name, locale)}
                 </option>
               ))}
             </select>
@@ -134,7 +138,7 @@ export function SearchCard({
                   value={s.id}
                   className="bg-surface-container text-on-surface"
                 >
-                  {s.name}
+                  {localizeStopName(s.name, locale)}
                 </option>
               ))}
             </select>

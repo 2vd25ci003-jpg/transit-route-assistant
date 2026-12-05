@@ -10,7 +10,11 @@ import { TopNav } from "@/components/TopNav";
 import { TransitMap } from "@/components/TransitMap";
 import { api } from "@/lib/api";
 import { CONFIG } from "@/lib/config";
-import { useI18n } from "@/lib/i18n";
+import {
+  localizeRouteName,
+  localizeStopName,
+  useI18n,
+} from "@/lib/i18n";
 import {
   FAVORITE_ROUTES_KEY,
   readIdList,
@@ -21,7 +25,7 @@ import type { EtaItem, NearbyStop, Route, Stop, Vehicle } from "@/lib/types";
 
 export default function HomePage() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   const [stops, setStops] = useState<Stop[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
@@ -203,7 +207,7 @@ export default function HomePage() {
                 contactless
               </span>
               <span className="text-[11px] text-on-surface-variant leading-tight">
-                Coming soon
+                {t("comingSoon")}
               </span>
             </button>
 
@@ -262,7 +266,7 @@ export default function HomePage() {
                         onClick={() => setFromId(s.id)}
                         className="min-h-[44px] px-3 rounded-xl bg-surface-container-high text-xs font-semibold text-on-surface hover:text-secondary"
                       >
-                        ★ {s.name}
+                        ★ {localizeStopName(s.name, locale)}
                       </button>
                     ))}
                   </div>
@@ -281,7 +285,7 @@ export default function HomePage() {
                         onClick={() => router.push("/routes")}
                         className="min-h-[44px] px-3 rounded-xl bg-surface-container-high text-xs font-semibold text-on-surface hover:text-secondary"
                       >
-                        ♥ {r.name}
+                        ♥ {localizeRouteName(r.name, locale)}
                       </button>
                     ))}
                   </div>
@@ -311,7 +315,7 @@ export default function HomePage() {
           <div className="hidden lg:flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-on-surface-variant">
-                Tap any stop on the map to set:
+                {t("tapMapHint")}
               </span>
               <div className="inline-flex rounded-lg bg-surface-container p-0.5 border border-white/10">
                 <button
@@ -323,7 +327,7 @@ export default function HomePage() {
                       : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
-                  Origin
+                  {t("originLabel")}
                 </button>
                 <button
                   type="button"
@@ -334,7 +338,7 @@ export default function HomePage() {
                       : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
-                  Destination
+                  {t("destLabel")}
                 </button>
               </div>
             </div>
@@ -384,10 +388,13 @@ export default function HomePage() {
               <GlassCard enableTilt={false} className="p-4 flex flex-col gap-2">
                 <div className="text-sm font-semibold text-on-surface">
                   {nearestFallback
-                    ? `No stops within 1.5 km — Nearest stop: ${nearestFallback.name} (${(
-                        nearestFallback.distance_m / 1000
-                      ).toFixed(1)} km away)`
-                    : "No stops within 1.5 km."}
+                    ? `${t("noStopsNearby")} — ${t("nearestStop")}: ${localizeStopName(
+                        nearestFallback.name,
+                        locale
+                      )} (${(nearestFallback.distance_m / 1000).toFixed(1)} ${t(
+                        "kmUnit"
+                      )} ${t("away")})`
+                    : t("noStopsNearby")}
                 </div>
                 <p className="text-xs text-on-surface-variant">
                   Select a stop in the search box or tap a stop on the map to

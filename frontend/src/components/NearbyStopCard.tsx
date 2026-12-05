@@ -1,7 +1,12 @@
 "use client";
 
 import { GlassCard } from "@/components/GlassCard";
-import { useI18n } from "@/lib/i18n";
+import {
+  localizeCrowding,
+  localizeRouteName,
+  localizeStopName,
+  useI18n,
+} from "@/lib/i18n";
 import { getSimulatedCrowding } from "@/lib/storage";
 import type { EtaItem, NearbyStop } from "@/lib/types";
 
@@ -20,11 +25,11 @@ export function NearbyStopCard({
   onToggleSave,
   onSelectStop,
 }: NearbyStopCardProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const walkMin = Math.max(1, Math.round(stop.distance_m / 75));
   const distLabel =
     stop.distance_m >= 1000
-      ? `${(stop.distance_m / 1000).toFixed(1)} km ${t("away")}`
+      ? `${(stop.distance_m / 1000).toFixed(1)} ${t("kmUnit")} ${t("away")}`
       : `${Math.round(stop.distance_m)}m ${t("away")}`;
 
   return (
@@ -36,7 +41,7 @@ export function NearbyStopCard({
           className="flex flex-col text-left min-h-[44px] justify-center hover:text-primary transition-colors"
         >
           <h4 className="text-base font-semibold text-on-surface">
-            {stop.name}
+            {localizeStopName(stop.name, locale)}
           </h4>
           <div className="flex items-center gap-1.5 text-on-surface-variant text-xs mt-0.5">
             <span className="material-symbols-outlined text-[15px] text-primary">
@@ -100,18 +105,18 @@ export function NearbyStopCard({
                   </div>
                   <div className="flex flex-col min-w-0">
                     <span className="text-sm font-semibold text-on-surface truncate">
-                      {eta.route_name}
+                      {localizeRouteName(eta.route_name, locale)}
                     </span>
                     <div className="flex items-center gap-1.5 text-[11px] text-on-surface-variant">
-                      <span>Trip #{eta.trip_id}</span>
+                      <span>#{eta.trip_id}</span>
                       <span
                         className={`px-1.5 py-0.5 rounded font-semibold ${crowdColor}`}
                       >
-                        {t("crowding")}: {crowding}
+                        {t("crowding")}: {localizeCrowding(crowding, t)}
                       </span>
                       {eta.bunched && (
                         <span className="px-1.5 py-0.5 rounded font-semibold bg-tertiary/20 text-tertiary">
-                          Bunched
+                          {t("bunched")}
                         </span>
                       )}
                     </div>

@@ -7,12 +7,17 @@ import { GlassCard } from "@/components/GlassCard";
 import { TopNav } from "@/components/TopNav";
 import { TransitMap } from "@/components/TransitMap";
 import { api } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
+import {
+  localizeCrowding,
+  localizeRouteName,
+  localizeStopName,
+  useI18n,
+} from "@/lib/i18n";
 import { getSimulatedCrowding } from "@/lib/storage";
 import type { EtaItem, Stop, Vehicle } from "@/lib/types";
 
 export default function LiveTrackingPage() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [stops, setStops] = useState<Stop[]>([]);
   const [selectedStopId, setSelectedStopId] = useState<number | "">("");
@@ -68,8 +73,15 @@ export default function LiveTrackingPage() {
   const livePanel = (
     <div className="flex flex-col gap-4">
       {error && (
-        <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs">
-          {error}
+        <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={refreshLive}
+            className="px-3 py-1 rounded-lg bg-on-error-container text-error-container font-semibold shrink-0"
+          >
+            {t("retry")}
+          </button>
         </div>
       )}
 
@@ -77,7 +89,7 @@ export default function LiveTrackingPage() {
       <GlassCard enableTilt={false} className="p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs uppercase tracking-wider text-on-surface-variant font-semibold">
-            Live Stop ETA (Simulated)
+            {t("liveStopEta")}
           </span>
           <select
             aria-label="Select stop for ETA"
@@ -89,7 +101,7 @@ export default function LiveTrackingPage() {
           >
             {stops.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name}
+                {localizeStopName(s.name, locale)}
               </option>
             ))}
           </select>
@@ -110,25 +122,25 @@ export default function LiveTrackingPage() {
                 >
                   <div>
                     <div className="text-sm font-semibold text-on-surface">
-                      {e.route_name}
+                      {localizeRouteName(e.route_name, locale)}
                     </div>
                     <div className="text-[11px] text-on-surface-variant flex items-center gap-1.5 flex-wrap">
                       <span>
-                        Trip #{e.trip_id} • {t("crowding")}:{" "}
+                        #{e.trip_id} • {t("crowding")}:{" "}
                         <span className="text-secondary font-semibold">
-                          {crowding}
+                          {localizeCrowding(crowding, t)}
                         </span>
                       </span>
                       {e.bunched && (
                         <span className="px-1.5 py-0.5 rounded bg-tertiary/20 text-tertiary font-semibold">
-                          Bunched
+                          {t("bunched")}
                         </span>
                       )}
                     </div>
                   </div>
                   <div className="flex flex-col items-end shrink-0">
                     <span className="text-xl font-extrabold text-primary">
-                      {Math.round(e.eta_minutes)} min
+                      {Math.round(e.eta_minutes)} {t("minUnit")}
                     </span>
                     {e.eta_uncertainty_min != null && (
                       <span className="text-[10px] text-on-surface-variant font-mono">
