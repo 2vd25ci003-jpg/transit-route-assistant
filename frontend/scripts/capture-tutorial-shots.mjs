@@ -4,6 +4,7 @@
  *   npm run tutorial:shots
  */
 
+import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
@@ -13,6 +14,35 @@ const OUT_DIR = resolve(process.cwd(), "public", "tutorial");
 const ADMIN_KEY = process.env.ADMIN_API_KEY || "transit-admin-dev-key";
 
 mkdirSync(OUT_DIR, { recursive: true });
+
+async function isReachable(url) {
+  try {
+    const res = await fetch(url);
+    return res.ok || res.status < 500;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureFrontendServer() {
+  if (await isReachable(BASE_URL)) {
+    return null;
+  }
+  console.log("Frontend not running on :3000 — starting temporary Next.js server...");
+  const child = spawn("npx", ["next", "dev", "-p", "3000"], {
+    cwd: process.cwd(),
+    shell: true,
+    stdio: "ignore",
+  });
+  for (let i = 0; i < 30; i++) {
+    if (await isReachable(BASE_URL)) {
+      return child;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  child.kill();
+  throw new Error(`Timed out waiting for ${BASE_URL}`);
+}
 
 async function hideDevBadge(page) {
   await page.addStyleTag({
@@ -75,7 +105,9 @@ async function annotateAndShot(page, selector, stepNum, filename) {
 }
 
 async function main() {
+  const tempServer = await ensureFrontendServer();
   const browser = await chromium.launch({ headless: true });
+  try {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
   });
@@ -132,6 +164,10 @@ async function main() {
 
   await browser.close();
   console.log("Saved tutorial screenshots to", OUT_DIR);
+  } finally {
+    await browser.close().catch(() => {});
+    if (tempServer) tempServer.kill();
+  }
 }
 
 main().catch((err) => {
