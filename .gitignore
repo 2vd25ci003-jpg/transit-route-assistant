@@ -11,3 +11,4 @@ dist/
 build/
 ml/models/*.joblib
 backend/uploads/
+frontend/tsconfig.tsbuildinfo

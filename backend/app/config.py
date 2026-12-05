@@ -3,11 +3,12 @@
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 # Load .env from the backend directory (one level above app/)
 _env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(_env_path)
+_env_file_vals = dotenv_values(_env_path) if _env_path.exists() else {}
 
 DATABASE_URL: str = os.getenv(
     "DATABASE_URL",
@@ -38,8 +39,15 @@ ADMIN_API_KEY: str = os.getenv("ADMIN_KEY") or os.getenv(
 # UPI QR Payment Settings (college demo: owner UPI + manual verification)
 # ---------------------------------------------------------------------------
 
-MERCHANT_UPI_ID: str = os.getenv("MERCHANT_UPI_ID", "").strip()
-MERCHANT_NAME: str = os.getenv("MERCHANT_NAME", "TransitAI Demo").strip() or "TransitAI Demo"
+_env_upi = os.getenv("MERCHANT_UPI_ID", "").strip()
+if not _env_upi or _env_upi == "yourname@bank":
+    _env_upi = (_env_file_vals.get("MERCHANT_UPI_ID") or "").strip()
+MERCHANT_UPI_ID: str = _env_upi
+
+_env_name = os.getenv("MERCHANT_NAME", "").strip()
+if not _env_name or _env_name == "Your Name":
+    _env_name = (_env_file_vals.get("MERCHANT_NAME") or "TransitAI Demo").strip()
+MERCHANT_NAME: str = _env_name or "TransitAI Demo"
 QR_SIGNING_KEY: str = os.getenv(
     "QR_SIGNING_KEY",
     "" if _IS_PROD else "transit-qr-dev-signing-key",

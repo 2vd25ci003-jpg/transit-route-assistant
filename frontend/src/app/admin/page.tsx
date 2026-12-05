@@ -70,6 +70,7 @@ export default function AdminDashboardPage() {
   const [qrVerifyInput, setQrVerifyInput] = useState<string>("");
   const [qrVerifyResult, setQrVerifyResult] =
     useState<PassVerifyResult | null>(null);
+  const [qrVersion, setQrVersion] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
 
   async function loadDashboard(keyOverride?: string) {
@@ -235,6 +236,7 @@ export default function AdminDashboardPage() {
     try {
       const updated = await api.uploadStaticQr(file, adminKey);
       setPaymentSettings(updated);
+      setQrVersion((v) => v + 1);
       setError(null);
     } catch (err) {
       setError(
@@ -564,8 +566,8 @@ export default function AdminDashboardPage() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 lg:pl-64">
-        <header className="sticky top-0 z-30 h-16 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 px-6 flex items-center justify-between">
+      <div className="flex-1 min-w-0 lg:pl-64 overflow-x-hidden">
+        <header className="sticky top-0 z-30 min-h-16 py-2 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <h1 className="text-lg font-bold text-on-surface">
               {CONFIG.cityName} Fleet Operations
@@ -576,7 +578,7 @@ export default function AdminDashboardPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => dispatchStartTour("operator")}
@@ -900,7 +902,7 @@ export default function AdminDashboardPage() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <label className="text-xs text-on-surface-variant">
                     Fleet:
                   </label>
@@ -1448,7 +1450,7 @@ export default function AdminDashboardPage() {
               {paymentSettings?.has_static_qr && paymentSettings.static_qr_url && (
                 <div className="flex flex-col items-center gap-1 bg-surface-container p-2 rounded-xl">
                   <img
-                    src={`${CONFIG.apiUrl}${paymentSettings.static_qr_url}?t=${Date.now()}`}
+                    src={`${CONFIG.apiUrl}${paymentSettings.static_qr_url}?v=${qrVersion}`}
                     alt="Uploaded Static QR"
                     className="w-28 h-28 object-contain bg-white rounded p-1"
                   />
@@ -1614,7 +1616,7 @@ export default function AdminDashboardPage() {
             <section className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-4 border border-outline-variant/20">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <h2 className="text-base font-semibold text-on-surface">
                       System Benchmark Results
                     </h2>
