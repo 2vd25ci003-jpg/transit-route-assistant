@@ -42,8 +42,8 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
 
   return (
     <header className="sticky top-0 z-40 bg-surface/85 backdrop-blur-2xl border-b border-white/10">
-      <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="max-w-7xl mx-auto h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           {pathname !== "/" && (
             <button
               type="button"
@@ -55,7 +55,7 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
                 }
               }}
               aria-label={locale === "kn" ? "ಹಿಂದೆ" : "Go back"}
-              className="min-h-[36px] px-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/10 text-xs font-semibold text-on-surface flex items-center gap-1 shrink-0 transition-colors"
+              className="min-h-[36px] px-2 sm:px-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/10 text-xs font-semibold text-on-surface flex items-center gap-1 shrink-0 transition-colors"
             >
               <span className="material-symbols-outlined text-[16px]">
                 arrow_back
@@ -65,14 +65,14 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
               </span>
             </button>
           )}
-          <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-secondary text-on-secondary flex items-center justify-center shrink-0 shadow-md">
-              <span className="material-symbols-outlined text-[20px]">
+          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-secondary text-on-secondary flex items-center justify-center shrink-0 shadow-md">
+              <span className="material-symbols-outlined text-[18px] sm:text-[20px]">
                 directions_bus
               </span>
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-[11px] text-on-surface-variant uppercase tracking-wider truncate">
+              <span className="hidden sm:block text-[11px] text-on-surface-variant uppercase tracking-wider truncate">
                 {CONFIG.cityName}
               </span>
               <span className="text-sm font-bold text-on-surface leading-none truncate">
@@ -111,7 +111,7 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {rightSlot}
           {/* Notification Bell */}
           <div ref={bellRef} className="relative">
@@ -122,7 +122,7 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
                 if (!bellOpen) markAllRead();
               }}
               aria-label={locale === "kn" ? "ಸೂಚನೆಗಳು" : "Notifications"}
-              className="relative min-h-[44px] min-w-[44px] rounded-xl bg-surface-container-high text-on-surface hover:bg-surface-bright flex items-center justify-center transition-colors"
+              className="relative min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] rounded-xl bg-surface-container-high text-on-surface hover:bg-surface-bright flex items-center justify-center transition-colors"
             >
               <span className="material-symbols-outlined text-[19px]">
                 notifications
@@ -186,7 +186,7 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
             }
             aria-label={locale === "kn" ? "ಮಾರ್ಗದರ್ಶಿ ಪ್ರವಾಸ" : "Start Tutorial"}
             title={locale === "kn" ? "ಮಾರ್ಗದರ್ಶಿ ಪ್ರವಾಸ" : "Tutorial"}
-            className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-surface-container-high text-xs font-semibold text-primary hover:bg-surface-bright flex items-center justify-center gap-1 transition-colors"
+            className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] px-2 sm:px-2.5 rounded-xl bg-surface-container-high text-xs font-semibold text-primary hover:bg-surface-bright flex items-center justify-center gap-1 transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]">
               school
@@ -199,7 +199,7 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
             href="/how-to-use"
             aria-label={locale === "kn" ? "ಬಳಸುವುದು ಹೇಗೆ" : "How to Use"}
             title={locale === "kn" ? "ಬಳಸುವುದು ಹೇಗೆ" : "How to Use"}
-            className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-surface-container-high text-xs font-semibold text-on-surface-variant hover:text-on-surface flex items-center justify-center gap-1 transition-colors"
+            className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] px-2 sm:px-2.5 rounded-xl bg-surface-container-high text-xs font-semibold text-on-surface-variant hover:text-on-surface flex items-center justify-center gap-1 transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]">
               help
@@ -212,7 +212,7 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
             type="button"
             onClick={() => setLocale(locale === "en" ? "kn" : "en")}
             aria-label="Switch language between English and Kannada"
-            className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-surface-container-high text-xs font-bold text-secondary hover:bg-surface-bright transition-colors"
+            className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] px-2 sm:px-3 rounded-xl bg-surface-container-high text-xs font-bold text-secondary hover:bg-surface-bright transition-colors"
           >
             {locale === "en" ? "ಕನ್ನಡ" : "EN"}
           </button>

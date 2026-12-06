@@ -799,7 +799,7 @@ export default function AdminDashboardPage() {
           </div>
         </header>
 
-        <main className="p-6 flex flex-col gap-6 max-w-7xl mx-auto">
+        <main className="p-3 sm:p-6 flex flex-col gap-4 sm:gap-6 max-w-7xl mx-auto">
           {error && (
             <div className="p-4 rounded-xl bg-error-container text-on-error-container text-sm">
               {error}
@@ -1485,7 +1485,7 @@ export default function AdminDashboardPage() {
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div className="lg:col-span-6 flex flex-col gap-2.5 text-xs">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     aria-label="Notification route"
                     value={notifRouteId}
@@ -1954,7 +1954,7 @@ export default function AdminDashboardPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1">
                   <span className="text-on-surface-variant font-semibold">
                     RATE_PER_KM (₹)

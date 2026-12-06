@@ -370,7 +370,7 @@ function PayContent() {
     <div className="min-h-screen bg-surface text-on-surface pb-24 md:pb-10">
       <TopNav />
 
-      <main className="max-w-xl mx-auto px-4 pt-6 flex flex-col gap-4">
+      <main className="max-w-2xl mx-auto px-3 sm:px-4 pt-5 sm:pt-6 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
           <div>
             <span className="text-[11px] uppercase tracking-wider text-secondary font-semibold">
