@@ -7,6 +7,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { Footer } from "@/components/Footer";
 import { GlassCard } from "@/components/GlassCard";
 import { HelpPopover } from "@/components/HelpPopover";
+import { useNotifications } from "@/components/NotificationProvider";
 import { TopNav } from "@/components/TopNav";
 import { api } from "@/lib/api";
 import { CONFIG } from "@/lib/config";
@@ -30,6 +31,7 @@ function PayContent() {
   const catParam = searchParams.get("category") || "general";
   const paxParam = Math.max(1, Number(searchParams.get("passengers") || "1"));
   const { locale, t } = useI18n();
+  const { pushNotification } = useNotifications();
 
   const parsedLegs = useMemo(() => {
     if (!legsParam) return undefined;
@@ -145,12 +147,23 @@ function PayContent() {
         const latest = await api.getPaymentOrder(order.order_code);
         setOrder(latest);
         setSecondsLeft(latest.seconds_remaining);
+        if (latest.status === "PAID") {
+          pushNotification({
+            id: `order-paid-${latest.order_code}`,
+            title: locale === "kn" ? "ಆರ್ಡರ್ ದೃಢೀಕರಿಸಲಾಗಿದೆ" : "Order Confirmed",
+            message:
+              locale === "kn"
+                ? `ಪಾವತಿ ₹${latest.amount_inr} (${latest.order_code}) ಯಶಸ್ವಿಯಾಗಿದೆ. ನಿಮ್ಮ ಡಿಜಿಟಲ್ ಪಾಸ್ ಸಿದ್ಧವಾಗಿದೆ!`
+                : `Payment ₹${latest.amount_inr} (${latest.order_code}) approved. Your digital transit pass is ready!`,
+            type: "order_confirmed",
+          });
+        }
       } catch {
         // ignore transient poll error
       }
     }, 3000);
     return () => clearInterval(poller);
-  }, [order]);
+  }, [order, locale, pushNotification]);
 
   const realFareInr =
     itemType === "test_1"

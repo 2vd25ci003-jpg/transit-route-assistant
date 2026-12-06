@@ -17,6 +17,7 @@ import type {
   Route,
   RouteDetail,
   RouteSearchResult,
+  ServiceNotification,
   Stop,
   Vehicle,
 } from "./types";
@@ -351,6 +352,36 @@ export const api = {
         method: "POST",
         headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
         body: JSON.stringify({ reason }),
+      }
+    ),
+
+  getNotifications: (): Promise<ServiceNotification[]> =>
+    apiFetch<ServiceNotification[]>("/notifications"),
+
+  createAdminNotification: (
+    payload: {
+      title: string;
+      message: string;
+      notif_type?: string;
+      route_id?: number | null;
+    },
+    adminKey?: string
+  ): Promise<ServiceNotification> =>
+    apiFetch<ServiceNotification>("/admin/notifications", {
+      method: "POST",
+      headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+      body: JSON.stringify(payload),
+    }),
+
+  resolveAdminNotification: (
+    notifId: number,
+    adminKey?: string
+  ): Promise<{ resolved: boolean; id: number }> =>
+    apiFetch<{ resolved: boolean; id: number }>(
+      `/admin/notifications/${notifId}`,
+      {
+        method: "DELETE",
+        headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
       }
     ),
 };

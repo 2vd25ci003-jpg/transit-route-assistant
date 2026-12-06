@@ -171,3 +171,19 @@ class TransitPass(Base):
 
     order = relationship("PaymentOrder", back_populates="issued_pass")
 
+
+class ServiceNotification(Base):
+    """Operator-broadcast or disruption notification shown to passengers."""
+
+    __tablename__ = "service_notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    message = Column(String, nullable=False)
+    notif_type = Column(
+        String, nullable=False, default="info"
+    )  # breakdown | delay | diversion | info
+    route_id = Column(Integer, nullable=True)
+    active = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+

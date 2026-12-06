@@ -127,6 +127,7 @@ from app.routers import (  # noqa: E402
     admin,
     fare,
     forecast,
+    notifications,
     optimize,
     payments,
     routes,
@@ -141,6 +142,7 @@ app.include_router(vehicles.router)
 app.include_router(forecast.router)
 app.include_router(optimize.router)
 app.include_router(payments.router)
+app.include_router(notifications.router)
 app.include_router(admin.router)
 
 

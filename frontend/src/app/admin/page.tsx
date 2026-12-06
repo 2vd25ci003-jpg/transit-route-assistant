@@ -24,6 +24,7 @@ import type {
   PassVerifyResult,
   PaymentSettings,
   PaymentsLedger,
+  ServiceNotification,
   Stop,
   Vehicle,
 } from "@/lib/types";
@@ -71,23 +72,42 @@ export default function AdminDashboardPage() {
   const [qrVerifyResult, setQrVerifyResult] =
     useState<PassVerifyResult | null>(null);
   const [qrVersion, setQrVersion] = useState<number>(1);
+  const [activeNotifs, setActiveNotifs] = useState<ServiceNotification[]>([]);
+  const [notifRouteId, setNotifRouteId] = useState<number | "">("");
+  const [notifType, setNotifType] = useState<
+    "breakdown" | "delay" | "diversion" | "info"
+  >("breakdown");
+  const [notifTitle, setNotifTitle] = useState<string>("");
+  const [notifMessage, setNotifMessage] = useState<string>("");
+  const [notifSending, setNotifSending] = useState<boolean>(false);
+  const [notifStatusMsg, setNotifStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function loadDashboard(keyOverride?: string) {
     const activeKey = keyOverride ?? adminKey;
     if (!activeKey) return;
     try {
-      const [aData, vData, bData, eData, sData, psData, plData, fcData] =
-        await Promise.all([
-          api.getAdminAnalytics(activeKey),
-          api.getVehicles(),
-          api.getBenchmarkResults(activeKey).catch(() => null),
-          api.getBunchingExperiment(activeKey).catch(() => null),
-          api.getStops().catch(() => []),
-          api.getAdminPaymentSettings(activeKey).catch(() => null),
-          api.getAdminPaymentsLedger(activeKey).catch(() => null),
-          api.getAdminFareConfig(activeKey).catch(() => null),
-        ]);
+      const [
+        aData,
+        vData,
+        bData,
+        eData,
+        sData,
+        psData,
+        plData,
+        fcData,
+        nData,
+      ] = await Promise.all([
+        api.getAdminAnalytics(activeKey),
+        api.getVehicles(),
+        api.getBenchmarkResults(activeKey).catch(() => null),
+        api.getBunchingExperiment(activeKey).catch(() => null),
+        api.getStops().catch(() => []),
+        api.getAdminPaymentSettings(activeKey).catch(() => null),
+        api.getAdminPaymentsLedger(activeKey).catch(() => null),
+        api.getAdminFareConfig(activeKey).catch(() => null),
+        api.getNotifications().catch(() => []),
+      ]);
       setAnalytics(aData);
       setVehicles(vData);
       setBenchmarks(bData);
@@ -96,6 +116,7 @@ export default function AdminDashboardPage() {
       setPaymentSettings(psData);
       setPaymentsLedger(plData);
       setFareCfg(fcData);
+      setActiveNotifs(nData);
       if (fcData) {
         setRateInput(String(fcData.rate_per_km));
         setMaxPayInput(String(fcData.max_payment_amount));
@@ -367,6 +388,68 @@ export default function AdminDashboardPage() {
       );
     } finally {
       setDisruptLoading(false);
+    }
+  }
+
+  function applyNotifPreset(preset: "breakdown" | "delay" | "diversion") {
+    setNotifType(preset);
+    if (preset === "breakdown") {
+      setNotifTitle("Bus Breakdown Reported");
+      setNotifMessage(
+        "A bus on this corridor experienced a mechanical breakdown. A replacement bus is being dispatched."
+      );
+    } else if (preset === "delay") {
+      setNotifTitle("Heavy Traffic Delay");
+      setNotifMessage(
+        "Buses are running 8-12 minutes behind schedule due to road congestion."
+      );
+    } else {
+      setNotifTitle("Temporary Route Diversion");
+      setNotifMessage(
+        "Bus route temporarily diverted via alternate arterial road due to civic works."
+      );
+    }
+  }
+
+  async function handleSendNotification() {
+    if (!notifTitle.trim() || !notifMessage.trim()) {
+      setNotifStatusMsg("Please enter both a title and a message.");
+      return;
+    }
+    try {
+      setNotifSending(true);
+      setNotifStatusMsg(null);
+      await api.createAdminNotification(
+        {
+          title: notifTitle.trim(),
+          message: notifMessage.trim(),
+          notif_type: notifType,
+          route_id: notifRouteId === "" ? null : Number(notifRouteId),
+        },
+        adminKey
+      );
+      setNotifTitle("");
+      setNotifMessage("");
+      setNotifStatusMsg("Notification broadcasted to all passengers.");
+      const updated = await api.getNotifications().catch(() => []);
+      setActiveNotifs(updated);
+    } catch (err) {
+      setNotifStatusMsg(
+        err instanceof Error ? err.message : "Failed to send notification"
+      );
+    } finally {
+      setNotifSending(false);
+    }
+  }
+
+  async function handleResolveNotification(notifId: number) {
+    try {
+      await api.resolveAdminNotification(notifId, adminKey);
+      setActiveNotifs((prev) => prev.filter((n) => n.id !== notifId));
+    } catch (err) {
+      setNotifStatusMsg(
+        err instanceof Error ? err.message : "Failed to resolve notification"
+      );
     }
   }
 
@@ -1257,6 +1340,164 @@ export default function AdminDashboardPage() {
                   <div className="mt-0.5">{disruptMsg}</div>
                 </div>
               )}
+            </div>
+          </section>
+
+          {/* Passenger Notifications & Incident Broadcast */}
+          <section className="bg-surface-container-low rounded-xl p-5 flex flex-col gap-4 border border-white/5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-on-surface">
+                  Passenger Notifications &amp; Incident Broadcast
+                </h2>
+                <p className="text-xs text-on-surface-variant">
+                  Send real-time bus breakdown, delay, or diversion alerts directly to passenger screens
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => applyNotifPreset("breakdown")}
+                  className="px-2.5 py-1 rounded-full bg-error/15 text-error font-semibold hover:opacity-85"
+                >
+                  Preset: Breakdown
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyNotifPreset("delay")}
+                  className="px-2.5 py-1 rounded-full bg-tertiary/15 text-tertiary font-semibold hover:opacity-85"
+                >
+                  Preset: Delay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyNotifPreset("diversion")}
+                  className="px-2.5 py-1 rounded-full bg-primary/15 text-primary font-semibold hover:opacity-85"
+                >
+                  Preset: Diversion
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-6 flex flex-col gap-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Notification route"
+                    value={notifRouteId}
+                    onChange={(e) =>
+                      setNotifRouteId(
+                        e.target.value === "" ? "" : Number(e.target.value)
+                      )
+                    }
+                    className="bg-surface-container text-on-surface rounded-lg px-2.5 py-2"
+                  >
+                    <option value="">All Routes</option>
+                    {(analytics?.route_headways ?? []).map((rh) => (
+                      <option key={rh.route_id} value={rh.route_id}>
+                        {rh.route_name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Notification type"
+                    value={notifType}
+                    onChange={(e) =>
+                      setNotifType(
+                        e.target.value as
+                          | "breakdown"
+                          | "delay"
+                          | "diversion"
+                          | "info"
+                      )
+                    }
+                    className="bg-surface-container text-on-surface rounded-lg px-2.5 py-2"
+                  >
+                    <option value="breakdown">Bus Breakdown</option>
+                    <option value="delay">Traffic Delay</option>
+                    <option value="diversion">Route Diversion</option>
+                    <option value="info">Service Info</option>
+                  </select>
+                </div>
+                <input
+                  type="text"
+                  value={notifTitle}
+                  onChange={(e) => setNotifTitle(e.target.value)}
+                  placeholder="Alert title (e.g., Bus KA-25-F-104 Breakdown)"
+                  className="bg-surface-container text-on-surface rounded-lg px-3 py-2"
+                />
+                <textarea
+                  rows={2}
+                  value={notifMessage}
+                  onChange={(e) => setNotifMessage(e.target.value)}
+                  placeholder="Describe what happened to the bus and alternative advice for passengers..."
+                  className="bg-surface-container text-on-surface rounded-lg px-3 py-2 resize-none"
+                />
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleSendNotification}
+                    disabled={notifSending}
+                    className="px-4 py-2 rounded-lg bg-primary text-on-primary font-semibold hover:opacity-90 disabled:opacity-50"
+                  >
+                    {notifSending ? "Broadcasting..." : "Broadcast Alert"}
+                  </button>
+                  {notifStatusMsg && (
+                    <span className="text-on-surface-variant">
+                      {notifStatusMsg}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 flex flex-col gap-2">
+                <div className="text-xs font-semibold text-on-surface-variant">
+                  Active Passenger Alerts ({activeNotifs.length})
+                </div>
+                {activeNotifs.length === 0 ? (
+                  <div className="p-4 rounded-lg bg-surface-container text-xs text-on-surface-variant">
+                    No active incident notifications. Use the form or Simulate Disruption to broadcast an alert.
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2 max-h-48 overflow-y-auto pr-1">
+                    {activeNotifs.map((n) => (
+                      <div
+                        key={n.id}
+                        className="p-3 rounded-lg bg-surface-container flex items-start justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                n.notif_type === "breakdown"
+                                  ? "bg-error/15 text-error"
+                                  : n.notif_type === "delay"
+                                    ? "bg-tertiary/15 text-tertiary"
+                                    : "bg-primary/15 text-primary"
+                              }`}
+                            >
+                              {n.notif_type}
+                            </span>
+                            <span className="font-semibold text-on-surface truncate">
+                              {n.title}
+                            </span>
+                          </div>
+                          <p className="text-on-surface-variant mt-1 break-words">
+                            {n.message}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleResolveNotification(n.id)}
+                          className="shrink-0 px-2.5 py-1 rounded bg-surface-container-high text-on-surface hover:bg-primary/15 hover:text-primary font-semibold"
+                        >
+                          Resolve
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </section>
 

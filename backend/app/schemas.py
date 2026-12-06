@@ -470,3 +470,26 @@ class PassVerifyOut(BaseModel):
     itinerary_summary: str | None = None
     valid_until: datetime | None = None
 
+
+class NotificationCreateRequest(BaseModel):
+    """Admin request to broadcast a bus/service notification to passengers."""
+
+    title: str = Field(..., min_length=2, max_length=120)
+    message: str = Field(..., min_length=2, max_length=400)
+    notif_type: Literal["breakdown", "delay", "diversion", "info"] = "info"
+    route_id: int | None = None
+
+
+class NotificationOut(BaseModel):
+    """Public passenger-facing service notification."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    message: str
+    notif_type: str
+    route_id: int | None = None
+    active: int
+    created_at: datetime
+

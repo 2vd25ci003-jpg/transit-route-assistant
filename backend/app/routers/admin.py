@@ -23,7 +23,16 @@ from app.config import (
     mask_upi_id,
 )
 from app.database import get_db
-from app.models import Boarding, PaymentOrder, Route, Stop, TransitPass, Trip, VehiclePosition
+from app.models import (
+    Boarding,
+    PaymentOrder,
+    Route,
+    ServiceNotification,
+    Stop,
+    TransitPass,
+    Trip,
+    VehiclePosition,
+)
 from app.routers.forecast import _get_model
 from app.routers.payments import (
     _STATIC_QR_JPG,
@@ -42,6 +51,8 @@ from app.schemas import (
     FareConfigOut,
     FareConfigUpdateRequest,
     HourlyDemandPoint,
+    NotificationCreateRequest,
+    NotificationOut,
     PaymentSettingsOut,
     PaymentsLedgerOut,
     RouteHeadwayOut,
@@ -388,6 +399,21 @@ def simulate_disruption(
     for _ in range(4):
         engine.step(dt_seconds=15.0)
 
+    msg = (
+        f"Simulated {'breakdown' if breakdown else f'{delay_minutes:.0f}m traffic delay'} "
+        f"on Trip #{target_bus.trip_id} ({target_bus.route_name})."
+    )
+    db.add(
+        ServiceNotification(
+            title="Bus Breakdown Alert" if breakdown else "Traffic Delay Alert",
+            message=msg,
+            notif_type="breakdown" if breakdown else "delay",
+            route_id=target_bus.route_id,
+            active=1,
+        )
+    )
+    db.commit()
+
     return {
         "simulated": True,
         "disrupted_trip_id": target_bus.trip_id,
@@ -396,10 +422,7 @@ def simulate_disruption(
         "mode": "breakdown" if breakdown else "traffic_delay",
         "delay_minutes": delay_minutes if not breakdown else None,
         "active_vehicles": len(engine.get_active_vehicles()),
-        "message": (
-            f"Simulated {'breakdown' if breakdown else f'{delay_minutes:.0f}m traffic delay'} "
-            f"on Trip #{target_bus.trip_id} ({target_bus.route_name})."
-        ),
+        "message": msg,
     }
 
 
@@ -407,12 +430,50 @@ def simulate_disruption(
 def reset_disruption(db: Session = Depends(get_db)) -> dict:
     """Reset the in-process simulator back to nominal state."""
     realtime_simulator.initialize(db)
+    db.query(ServiceNotification).filter(
+        ServiceNotification.notif_type.in_(["breakdown", "delay"]),
+        ServiceNotification.active == 1,
+    ).update({"active": 0}, synchronize_session=False)
+    db.commit()
     count = (
         len(realtime_simulator.engine.get_active_vehicles())
         if realtime_simulator.engine
         else 0
     )
     return {"simulated": True, "active_vehicles": count, "message": "Simulator reset to nominal."}
+
+
+@router.post("/notifications", response_model=NotificationOut)
+def create_admin_notification(
+    payload: NotificationCreateRequest,
+    db: Session = Depends(get_db),
+) -> NotificationOut:
+    """Broadcast a bus breakdown/delay/service notification to passengers."""
+    notif = ServiceNotification(
+        title=payload.title.strip(),
+        message=payload.message.strip(),
+        notif_type=payload.notif_type,
+        route_id=payload.route_id,
+        active=1,
+    )
+    db.add(notif)
+    db.commit()
+    db.refresh(notif)
+    return NotificationOut.model_validate(notif)
+
+
+@router.delete("/notifications/{notif_id}")
+def resolve_admin_notification(
+    notif_id: int,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Mark an active notification as resolved."""
+    notif = db.get(ServiceNotification, notif_id)
+    if notif is None:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    notif.active = 0
+    db.commit()
+    return {"resolved": True, "id": notif_id}
 
 
 # ---------------------------------------------------------------------------

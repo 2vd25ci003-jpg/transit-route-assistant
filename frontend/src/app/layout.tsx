@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { NotificationProvider } from "@/components/NotificationProvider";
 import { TourController } from "@/components/TourController";
 import { TransitIntro } from "@/components/intro/TransitIntro";
 import { CONFIG } from "@/lib/config";
@@ -38,9 +39,11 @@ export default function RootLayout({
       </head>
       <body className="bg-surface text-on-surface min-h-screen antialiased selection:bg-primary-container selection:text-on-primary-container">
         <I18nProvider>
-          <TransitIntro />
-          <TourController />
-          {children}
+          <NotificationProvider>
+            <TransitIntro />
+            <TourController />
+            {children}
+          </NotificationProvider>
         </I18nProvider>
       </body>
     </html>

@@ -319,6 +319,16 @@ export interface PassVerifyResult {
   valid_until?: string | null;
 }
 
+export interface ServiceNotification {
+  id: number;
+  title: string;
+  message: string;
+  notif_type: "breakdown" | "delay" | "diversion" | "info";
+  route_id?: number | null;
+  active: number;
+  created_at: string;
+}
+
 export interface PaymentsLedger {
   today_collected_inr: number;
   paid_orders_count: number;

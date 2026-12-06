@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BottomNav } from "@/components/BottomNav";
 import { DraggableSheet } from "@/components/DraggableSheet";
 import { GlassCard } from "@/components/GlassCard";
+import { useNotifications } from "@/components/NotificationProvider";
 import { TopNav } from "@/components/TopNav";
 import { TransitMap } from "@/components/TransitMap";
 import { api } from "@/lib/api";
@@ -18,6 +19,7 @@ import type { EtaItem, Stop, Vehicle } from "@/lib/types";
 
 export default function LiveTrackingPage() {
   const { locale, t } = useI18n();
+  const { pushNotification } = useNotifications();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [stops, setStops] = useState<Stop[]>([]);
   const [selectedStopId, setSelectedStopId] = useState<number | "">("");
@@ -66,6 +68,39 @@ export default function LiveTrackingPage() {
       .then(setEtas)
       .catch(() => setEtas([]));
   }, [selectedStopId]);
+
+  useEffect(() => {
+    if (selectedStopId === "" || etas.length === 0) return;
+    const stopObj = stops.find((s) => s.id === Number(selectedStopId));
+    const stopName = stopObj
+      ? localizeStopName(stopObj.name, locale)
+      : `Stop #${selectedStopId}`;
+
+    for (const eta of etas) {
+      const routeLabel = localizeRouteName(eta.route_name, locale);
+      if (eta.eta_minutes <= 1.2) {
+        pushNotification({
+          id: `arrived-${eta.trip_id}-${selectedStopId}`,
+          title: locale === "kn" ? "ಬಸ್ ಆಗಮಿಸಿದೆ" : "Bus Arrived",
+          message:
+            locale === "kn"
+              ? `${routeLabel} (ಟ್ರಿಪ್ #${eta.trip_id}) ${stopName} ನಿಲ್ದಾಣಕ್ಕೆ ತಲುಪಿದೆ!`
+              : `${routeLabel} (Trip #${eta.trip_id}) has arrived at ${stopName}!`,
+          type: "bus_arrived",
+        });
+      } else if (eta.eta_minutes <= 3.0) {
+        pushNotification({
+          id: `arriving-${eta.trip_id}-${selectedStopId}`,
+          title: locale === "kn" ? "ಬಸ್ ಬರುತ್ತಿದೆ" : "Bus Arriving Soon",
+          message:
+            locale === "kn"
+              ? `${routeLabel} (ಟ್ರಿಪ್ #${eta.trip_id}) ~${Math.round(eta.eta_minutes)} ನಿಮಿಷದಲ್ಲಿ ${stopName} ತಲುಪುತ್ತದೆ.`
+              : `${routeLabel} (Trip #${eta.trip_id}) arriving at ${stopName} in ~${Math.round(eta.eta_minutes)} min.`,
+          type: "bus_arriving",
+        });
+      }
+    }
+  }, [etas, selectedStopId, stops, locale, pushNotification]);
 
   const focusStop =
     stops.find((s) => s.id === Number(selectedStopId)) ?? null;

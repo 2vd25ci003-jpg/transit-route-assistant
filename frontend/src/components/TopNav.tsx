@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useNotifications } from "@/components/NotificationProvider";
 import { CONFIG } from "@/lib/config";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { dispatchStartTour } from "@/lib/tourSteps";
@@ -21,6 +23,21 @@ const NAV_ITEMS: ReadonlyArray<{
 export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
   const pathname = usePathname();
   const { locale, setLocale, t } = useI18n();
+  const { notifications, unreadCount, markAllRead, clearAll } =
+    useNotifications();
+  const [bellOpen, setBellOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!bellOpen) return;
+    const onClick = (e: MouseEvent) => {
+      if (bellRef.current && !bellRef.current.contains(e.target as Node)) {
+        setBellOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onClick);
+    return () => window.removeEventListener("mousedown", onClick);
+  }, [bellOpen]);
 
   return (
     <header className="sticky top-0 z-40 bg-surface/85 backdrop-blur-2xl border-b border-white/10">
@@ -72,6 +89,70 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {rightSlot}
+          {/* Notification Bell */}
+          <div ref={bellRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setBellOpen((prev) => !prev);
+                if (!bellOpen) markAllRead();
+              }}
+              aria-label={locale === "kn" ? "ಸೂಚನೆಗಳು" : "Notifications"}
+              className="relative min-h-[44px] min-w-[44px] rounded-xl bg-surface-container-high text-on-surface hover:bg-surface-bright flex items-center justify-center transition-colors"
+            >
+              <span className="material-symbols-outlined text-[19px]">
+                notifications
+              </span>
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-tertiary text-on-tertiary text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {bellOpen && (
+              <div
+                role="dialog"
+                aria-label={locale === "kn" ? "ಸೂಚನೆಗಳು" : "Notifications"}
+                className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-12 z-[75] w-[calc(100vw-1.5rem)] sm:w-80 max-h-80 overflow-y-auto bg-surface-container-low border border-white/15 rounded-2xl p-3 shadow-2xl flex flex-col gap-2 text-xs"
+              >
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <span className="font-bold text-on-surface">
+                    {locale === "kn" ? "ಸೂಚನೆಗಳು" : "Notifications"}
+                  </span>
+                  {notifications.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearAll}
+                      className="text-[11px] text-secondary hover:underline"
+                    >
+                      {locale === "kn" ? "ತೆರವುಗೊಳಿಸಿ" : "Clear"}
+                    </button>
+                  )}
+                </div>
+                {notifications.length === 0 ? (
+                  <p className="text-on-surface-variant py-3 text-center">
+                    {locale === "kn"
+                      ? "ಇನ್ನೂ ಯಾವುದೇ ಸೂಚನೆಗಳಿಲ್ಲ."
+                      : "No notifications yet."}
+                  </p>
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className="p-2.5 rounded-xl bg-surface-container flex flex-col gap-0.5"
+                    >
+                      <span className="font-bold text-on-surface">{n.title}</span>
+                      <span className="text-on-surface-variant leading-snug">
+                        {n.message}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() =>
