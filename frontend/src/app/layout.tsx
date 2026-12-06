@@ -25,7 +25,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="overflow-x-hidden">
+    <html lang="en">
       <head>
         <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
         <link
@@ -37,7 +37,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="bg-surface text-on-surface min-h-screen overflow-x-hidden antialiased selection:bg-primary-container selection:text-on-primary-container">
+      <body className="bg-surface text-on-surface min-h-screen overflow-x-clip antialiased selection:bg-primary-container selection:text-on-primary-container">
         <I18nProvider>
           <NotificationProvider>
             <TransitIntro />
