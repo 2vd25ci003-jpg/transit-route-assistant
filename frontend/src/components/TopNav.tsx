@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useNotifications } from "@/components/NotificationProvider";
 import { CONFIG } from "@/lib/config";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
@@ -22,6 +22,7 @@ const NAV_ITEMS: ReadonlyArray<{
 
 export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { locale, setLocale, t } = useI18n();
   const { notifications, unreadCount, markAllRead, clearAll } =
     useNotifications();
@@ -42,21 +43,44 @@ export function TopNav({ rightSlot }: { rightSlot?: React.ReactNode }) {
   return (
     <header className="sticky top-0 z-40 bg-surface/85 backdrop-blur-2xl border-b border-white/10">
       <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-secondary text-on-secondary flex items-center justify-center shrink-0 shadow-md">
-            <span className="material-symbols-outlined text-[20px]">
-              directions_bus
-            </span>
-          </div>
-          <div className="flex flex-col min-w-0">
-            <span className="text-[11px] text-on-surface-variant uppercase tracking-wider truncate">
-              {CONFIG.cityName}
-            </span>
-            <span className="text-sm font-bold text-on-surface leading-none truncate">
-              TransitAI
-            </span>
-          </div>
-        </Link>
+        <div className="flex items-center gap-2 min-w-0">
+          {pathname !== "/" && (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined" && window.history.length > 1) {
+                  router.back();
+                } else {
+                  router.push("/");
+                }
+              }}
+              aria-label={locale === "kn" ? "ಹಿಂದೆ" : "Go back"}
+              className="min-h-[36px] px-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/10 text-xs font-semibold text-on-surface flex items-center gap-1 shrink-0 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                arrow_back
+              </span>
+              <span className="hidden sm:inline">
+                {locale === "kn" ? "ಹಿಂದೆ" : "Back"}
+              </span>
+            </button>
+          )}
+          <Link href="/" className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-secondary text-on-secondary flex items-center justify-center shrink-0 shadow-md">
+              <span className="material-symbols-outlined text-[20px]">
+                directions_bus
+              </span>
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="text-[11px] text-on-surface-variant uppercase tracking-wider truncate">
+                {CONFIG.cityName}
+              </span>
+              <span className="text-sm font-bold text-on-surface leading-none truncate">
+                TransitAI
+              </span>
+            </div>
+          </Link>
+        </div>
 
         {/* Desktop / Laptop Navigation Links */}
         <nav

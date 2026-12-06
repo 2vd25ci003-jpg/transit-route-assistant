@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { HelpPopover } from "@/components/HelpPopover";
 import { KpiCard } from "@/components/KpiCard";
@@ -32,6 +33,7 @@ import type {
 } from "@/lib/types";
 
 export default function AdminDashboardPage() {
+  const router = useRouter();
   const [adminKey, setAdminKey] = useState<string>("");
   const [keyInput, setKeyInput] = useState<string>("");
   const [authenticated, setAuthenticated] = useState<boolean>(false);
@@ -730,6 +732,23 @@ export default function AdminDashboardPage() {
       <div className="flex-1 min-w-0 lg:pl-64 overflow-x-hidden">
         <header className="sticky top-0 z-30 min-h-16 py-2 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined" && window.history.length > 1) {
+                  router.back();
+                } else {
+                  router.push("/");
+                }
+              }}
+              aria-label="Go back"
+              className="min-h-[36px] px-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/10 text-xs font-semibold text-on-surface flex items-center gap-1 shrink-0 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                arrow_back
+              </span>
+              <span className="hidden sm:inline">Back</span>
+            </button>
             <h1 className="text-lg font-bold text-on-surface">
               {CONFIG.cityName} Fleet Operations
             </h1>
