@@ -134,13 +134,20 @@ class PaymentOrder(Base):
     amount_inr = Column(Integer, nullable=False)
     status = Column(
         String, nullable=False, default="CREATED"
-    )  # CREATED | PENDING_VERIFICATION | PAID | REJECTED | EXPIRED
+    )  # CREATED | PENDING_VERIFICATION | PAID | REJECTED | EXPIRED | CANCELLED | REFUNDED
     utr = Column(String, nullable=True, index=True)
     rejection_reason = Column(String, nullable=True)
     payment_mode = Column(String, nullable=False, default="demo")
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     expires_at = Column(DateTime, nullable=False)
     paid_at = Column(DateTime, nullable=True)
+    refund_status = Column(String, nullable=True)  # None | REQUESTED | REFUNDED
+    refund_amount_inr = Column(Integer, nullable=True)
+    refund_reason = Column(String, nullable=True)
+    refund_upi_id = Column(String, nullable=True)
+    refund_utr = Column(String, nullable=True)
+    cancelled_at = Column(DateTime, nullable=True)
+    refunded_at = Column(DateTime, nullable=True)
 
     issued_pass = relationship(
         "TransitPass", back_populates="order", uselist=False

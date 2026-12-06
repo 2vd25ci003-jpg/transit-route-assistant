@@ -61,6 +61,12 @@ function PayContent() {
   const [utrInput, setUtrInput] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [showCancelBox, setShowCancelBox] = useState<boolean>(false);
+  const [cancelReason, setCancelReason] = useState<string>(
+    "Change of travel plans"
+  );
+  const [cancelUpi, setCancelUpi] = useState<string>("");
+  const [cancelBusy, setCancelBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadConfig = useCallback(async () => {
@@ -139,9 +145,16 @@ function PayContent() {
   }, [order]);
 
   useEffect(() => {
-    if (!order || !["CREATED", "PENDING_VERIFICATION"].includes(order.status)) {
+    if (
+      !order ||
+      !["CREATED", "PENDING_VERIFICATION", "PAID", "CANCELLED"].includes(
+        order.status
+      )
+    ) {
       return;
     }
+    const intervalMs =
+      order.status === "PAID" || order.status === "CANCELLED" ? 5000 : 3000;
     const poller = setInterval(async () => {
       try {
         const latest = await api.getPaymentOrder(order.order_code);
@@ -157,13 +170,68 @@ function PayContent() {
                 : `Payment ₹${latest.amount_inr} (${latest.order_code}) approved. Your digital transit pass is ready!`,
             type: "order_confirmed",
           });
+        } else if (latest.status === "CANCELLED") {
+          pushNotification({
+            id: `order-cancelled-${latest.order_code}`,
+            title:
+              locale === "kn"
+                ? "ಬುಕಿಂಗ್ ರದ್ದಾಗಿದೆ — ಮರುಪಾವತಿ ಪ್ರಾರಂಭಿಸಲಾಗಿದೆ"
+                : "Order Cancelled — Refund Initiated",
+            message:
+              locale === "kn"
+                ? `${latest.order_code}: ${latest.refund_reason ?? "ಘಟನೆಯ ಕಾರಣದಿಂದ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ"}. ನಿಮ್ಮ ₹${latest.refund_amount_inr ?? latest.amount_inr} ಮೊತ್ತವನ್ನು ಮರುಪಾವತಿಸಲಾಗುತ್ತದೆ.`
+                : `${latest.order_code}: ${latest.refund_reason ?? "Cancelled due to incident"}. Your ₹${latest.refund_amount_inr ?? latest.amount_inr} amount will be refunded.`,
+            type: "breakdown",
+          });
+        } else if (latest.status === "REFUNDED") {
+          pushNotification({
+            id: `order-refunded-${latest.order_code}`,
+            title: locale === "kn" ? "ಮರುಪಾವತಿ ಪೂರ್ಣಗೊಂಡಿದೆ" : "Refund Completed",
+            message:
+              locale === "kn"
+                ? `₹${latest.refund_amount_inr ?? latest.amount_inr} ಮರುಪಾವತಿ ಯಶಸ್ವಿಯಾಗಿದೆ (Ref: ${latest.refund_utr ?? "—"}).`
+                : `₹${latest.refund_amount_inr ?? latest.amount_inr} has been refunded (Ref: ${latest.refund_utr ?? "—"}).`,
+            type: "refund",
+          });
         }
       } catch {
         // ignore transient poll error
       }
-    }, 3000);
+    }, intervalMs);
     return () => clearInterval(poller);
   }, [order, locale, pushNotification]);
+
+  async function handleCancelBooking() {
+    if (!order) return;
+    try {
+      setCancelBusy(true);
+      setError(null);
+      const updated = await api.cancelPaymentOrder(order.order_code, {
+        reason: cancelReason.trim() || "Passenger requested cancellation",
+        refund_upi_id: cancelUpi.trim() || undefined,
+      });
+      setOrder(updated);
+      setShowCancelBox(false);
+      pushNotification({
+        id: `order-cancelled-${updated.order_code}`,
+        title:
+          locale === "kn"
+            ? "ಬುಕಿಂಗ್ ರದ್ದಾಗಿದೆ — ಮರುಪಾವತಿ ವಿನಂತಿಸಲಾಗಿದೆ"
+            : "Booking Cancelled — Refund Requested",
+        message:
+          locale === "kn"
+            ? `${updated.order_code} ರದ್ದಾಗಿದೆ. ₹${updated.refund_amount_inr ?? updated.amount_inr} ಮರುಪಾವತಿ ಪ್ರಕ್ರಿಯೆಯಲ್ಲಿದೆ.`
+            : `${updated.order_code} cancelled. ₹${updated.refund_amount_inr ?? updated.amount_inr} refund has been requested.`,
+        type: "refund",
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to cancel booking"
+      );
+    } finally {
+      setCancelBusy(false);
+    }
+  }
 
   const realFareInr =
     itemType === "test_1"
@@ -561,6 +629,74 @@ function PayContent() {
               </GlassCard>
             )}
 
+            {/* Cancel Booking & Request Refund */}
+            <GlassCard enableTilt={false} className="p-4 flex flex-col gap-3">
+              {!showCancelBox ? (
+                <button
+                  type="button"
+                  onClick={() => setShowCancelBox(true)}
+                  className="w-full min-h-[42px] rounded-xl bg-error/10 border border-error/25 text-xs font-semibold text-error hover:bg-error/15"
+                >
+                  {locale === "kn"
+                    ? "ಬುಕಿಂಗ್ ರದ್ದುಗೊಳಿಸಿ ಮತ್ತು ಮರುಪಾವತಿ ಪಡೆಯಿರಿ"
+                    : "Cancel Booking & Request Refund"}
+                </button>
+              ) : (
+                <div className="flex flex-col gap-2.5 text-xs">
+                  <div className="font-bold text-on-surface">
+                    {locale === "kn"
+                      ? "ಬುಕಿಂಗ್ ರದ್ದತಿ ಮತ್ತು ಮರುಪಾವತಿ"
+                      : "Cancel Booking & Request Refund"}
+                  </div>
+                  <select
+                    aria-label="Cancellation reason"
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    className="bg-surface-container text-on-surface rounded-lg px-3 py-2"
+                  >
+                    <option value="Change of travel plans">
+                      Change of travel plans
+                    </option>
+                    <option value="Bus delayed / did not arrive">
+                      Bus delayed / did not arrive
+                    </option>
+                    <option value="Bus breakdown or incident">
+                      Bus breakdown or incident
+                    </option>
+                    <option value="Booked wrong route by mistake">
+                      Booked wrong route by mistake
+                    </option>
+                  </select>
+                  <input
+                    type="text"
+                    value={cancelUpi}
+                    onChange={(e) => setCancelUpi(e.target.value)}
+                    placeholder="Your UPI ID for refund (optional, e.g. name@okaxis)"
+                    className="bg-surface-container text-on-surface rounded-lg px-3 py-2"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCancelBooking}
+                      disabled={cancelBusy}
+                      className="flex-1 min-h-[40px] rounded-xl bg-error text-on-error font-semibold hover:opacity-90 disabled:opacity-50"
+                    >
+                      {cancelBusy
+                        ? "Cancelling..."
+                        : `Confirm Cancel (Refund ₹${order.amount_inr})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelBox(false)}
+                      className="px-3 min-h-[40px] rounded-xl bg-surface-container text-on-surface-variant font-semibold"
+                    >
+                      Keep Ticket
+                    </button>
+                  </div>
+                </div>
+              )}
+            </GlassCard>
+
             <button
               type="button"
               onClick={handleResetOrder}
@@ -569,6 +705,67 @@ function PayContent() {
               {t("newOrderBtn")}
             </button>
           </div>
+        ) : order.status === "CANCELLED" ? (
+          <GlassCard enableTilt={false} className="p-5 flex flex-col gap-3">
+            <div className="p-3 rounded-xl bg-tertiary/15 border border-tertiary/30 text-xs">
+              <div className="font-bold text-tertiary text-sm">
+                {locale === "kn"
+                  ? "ಬುಕಿಂಗ್ ರದ್ದಾಗಿದೆ — ಮರುಪಾವತಿ ಪ್ರಕ್ರಿಯೆಯಲ್ಲಿದೆ"
+                  : "Booking Cancelled — Refund Pending"}
+              </div>
+              <div className="text-on-surface mt-1">
+                Order <span className="font-mono font-bold">{order.order_code}</span> has been cancelled. Your refund of{" "}
+                <span className="font-mono font-bold">
+                  ₹{order.refund_amount_inr ?? order.amount_inr}
+                </span>{" "}
+                is queued for operator processing.
+              </div>
+              {order.refund_reason && (
+                <div className="text-on-surface-variant mt-1">
+                  Reason: {order.refund_reason}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleResetOrder}
+              className="min-h-[44px] px-4 rounded-xl bg-primary-container text-on-primary-container text-xs font-semibold"
+            >
+              {t("newOrderBtn")}
+            </button>
+          </GlassCard>
+        ) : order.status === "REFUNDED" ? (
+          <GlassCard enableTilt={false} className="p-5 flex flex-col gap-3">
+            <div className="p-3 rounded-xl bg-primary/15 border border-primary/30 text-xs">
+              <div className="font-bold text-primary text-sm">
+                {locale === "kn"
+                  ? "✓ ಮರುಪಾವತಿ ಪೂರ್ಣಗೊಂಡಿದೆ"
+                  : "✓ Refund Processed"}
+              </div>
+              <div className="text-on-surface mt-1">
+                <span className="font-mono font-bold">
+                  ₹{order.refund_amount_inr ?? order.amount_inr}
+                </span>{" "}
+                has been refunded for order{" "}
+                <span className="font-mono font-bold">{order.order_code}</span>.
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 mt-2 text-[11px] bg-surface-container p-2.5 rounded-lg">
+                <span className="text-on-surface-variant">Refund Ref / UTR</span>
+                <span className="font-mono font-bold text-right">
+                  {order.refund_utr ?? "—"}
+                </span>
+                <span className="text-on-surface-variant">Reason</span>
+                <span className="text-right">{order.refund_reason ?? "—"}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetOrder}
+              className="min-h-[44px] px-4 rounded-xl bg-primary-container text-on-primary-container text-xs font-semibold"
+            >
+              {t("newOrderBtn")}
+            </button>
+          </GlassCard>
         ) : order.status === "EXPIRED" ? (
           <GlassCard enableTilt={false} className="p-5 flex flex-col gap-3 text-center">
             <div className="text-sm font-bold text-tertiary">

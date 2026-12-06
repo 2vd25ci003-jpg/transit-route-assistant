@@ -46,6 +46,7 @@ from app.routers.payments import (
 from app.schemas import (
     AdminAnalyticsOut,
     AdminOrderOut,
+    AdminRefundRequest,
     AdminRejectRequest,
     BunchingExperimentOut,
     FareConfigOut,
@@ -403,6 +404,23 @@ def simulate_disruption(
         f"Simulated {'breakdown' if breakdown else f'{delay_minutes:.0f}m traffic delay'} "
         f"on Trip #{target_bus.trip_id} ({target_bus.route_name})."
     )
+    if breakdown:
+        now_dt = datetime.utcnow()
+        paid_orders = (
+            db.query(PaymentOrder)
+            .filter(PaymentOrder.status == "PAID")
+            .all()
+        )
+        for po in paid_orders:
+            po.status = "CANCELLED"
+            po.refund_status = "REQUESTED"
+            po.refund_amount_inr = po.amount_inr
+            po.refund_reason = f"Bus Breakdown on {target_bus.route_name} — refund initiated"
+            po.cancelled_at = now_dt
+        msg = (
+            f"{msg} Your booking has been delayed or cancelled due to this incident — "
+            f"your amount will be refunded."
+        )
     db.add(
         ServiceNotification(
             title="Bus Breakdown Alert" if breakdown else "Traffic Delay Alert",
@@ -448,10 +466,27 @@ def create_admin_notification(
     payload: NotificationCreateRequest,
     db: Session = Depends(get_db),
 ) -> NotificationOut:
-    """Broadcast a bus breakdown/delay/service notification to passengers."""
+    """Broadcast a bus breakdown/accident/delay/service notification to passengers."""
+    msg = payload.message.strip()
+    if payload.auto_refund_orders:
+        now_dt = datetime.utcnow()
+        paid_orders = (
+            db.query(PaymentOrder)
+            .filter(PaymentOrder.status == "PAID")
+            .all()
+        )
+        for po in paid_orders:
+            po.status = "CANCELLED"
+            po.refund_status = "REQUESTED"
+            po.refund_amount_inr = po.amount_inr
+            po.refund_reason = f"Incident ({payload.notif_type}): {payload.title.strip()}"
+            po.cancelled_at = now_dt
+        if "refund" not in msg.lower():
+            msg = f"{msg} Your order has been delayed/cancelled due to the incident — your amount will be refunded."
+
     notif = ServiceNotification(
         title=payload.title.strip(),
-        message=payload.message.strip(),
+        message=msg,
         notif_type=payload.notif_type,
         route_id=payload.route_id,
         active=1,
@@ -584,6 +619,13 @@ def _to_admin_order_out(o: PaymentOrder) -> AdminOrderOut:
         created_at=o.created_at,
         expires_at=o.expires_at,
         paid_at=o.paid_at,
+        refund_status=o.refund_status,
+        refund_amount_inr=o.refund_amount_inr,
+        refund_reason=o.refund_reason,
+        refund_upi_id=o.refund_upi_id,
+        refund_utr=o.refund_utr,
+        cancelled_at=o.cancelled_at,
+        refunded_at=o.refunded_at,
     )
 
 
@@ -609,11 +651,21 @@ def list_admin_payment_orders(
     )
     paid_count = sum(1 for o in orders if o.status == "PAID")
     pending_count = sum(1 for o in orders if o.status == "PENDING_VERIFICATION")
+    refund_pending_count = sum(
+        1 for o in orders if o.status == "CANCELLED" and o.refund_status == "REQUESTED"
+    )
+    refunded_count = sum(1 for o in orders if o.status == "REFUNDED")
+    refunded_inr = sum(
+        (o.refund_amount_inr or o.amount_inr) for o in orders if o.status == "REFUNDED"
+    )
 
     return PaymentsLedgerOut(
         today_collected_inr=today_collected,
         paid_orders_count=paid_count,
         pending_count=pending_count,
+        refund_pending_count=refund_pending_count,
+        refunded_count=refunded_count,
+        refunded_inr=refunded_inr,
         total_orders_count=len(orders),
         orders=[_to_admin_order_out(o) for o in orders],
     )
@@ -722,6 +774,75 @@ def reject_payment_order(
     order.status = "REJECTED"
     order.rejection_reason = (
         payload.reason if payload else "UTR not found in bank statement"
+    )
+    db.commit()
+    db.refresh(order)
+    return _to_admin_order_out(order)
+
+
+@router.post("/payments/orders/{order_code}/refund", response_model=AdminOrderOut)
+def refund_payment_order(
+    order_code: str,
+    payload: AdminRefundRequest | None = None,
+    db: Session = Depends(get_db),
+) -> AdminOrderOut:
+    """Process a refund for a PAID or CANCELLED order and notify the passenger."""
+    order = (
+        db.query(PaymentOrder)
+        .filter(PaymentOrder.order_code == order_code)
+        .first()
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status == "REFUNDED":
+        return _to_admin_order_out(order)
+
+    if order.status not in ("PAID", "CANCELLED"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Order cannot be refunded from state {order.status}",
+        )
+
+    now_dt = datetime.utcnow()
+    amount = (
+        payload.refund_amount_inr
+        if payload and payload.refund_amount_inr is not None
+        else (order.refund_amount_inr or order.amount_inr)
+    )
+    if amount > order.amount_inr:
+        raise HTTPException(
+            status_code=422,
+            detail="Refund amount cannot exceed original paid amount",
+        )
+
+    utr_ref = (
+        payload.refund_utr.strip()
+        if payload and payload.refund_utr and payload.refund_utr.strip()
+        else f"RFND-{order.order_code[-6:]}"
+    )
+    reason = (
+        payload.reason.strip()
+        if payload and payload.reason and payload.reason.strip()
+        else (order.refund_reason or "Refund processed by operator")
+    )
+
+    order.status = "REFUNDED"
+    order.refund_status = "REFUNDED"
+    order.refund_amount_inr = amount
+    order.refund_utr = utr_ref
+    order.refund_reason = reason
+    order.cancelled_at = order.cancelled_at or now_dt
+    order.refunded_at = now_dt
+
+    db.add(
+        ServiceNotification(
+            title=f"Refund Processed ({order.order_code})",
+            message=f"₹{amount} has been refunded (Ref: {utr_ref}). Reason: {reason}",
+            notif_type="refund",
+            route_id=None,
+            active=1,
+        )
     )
     db.commit()
     db.refresh(order)

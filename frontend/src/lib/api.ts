@@ -364,6 +364,7 @@ export const api = {
       message: string;
       notif_type?: string;
       route_id?: number | null;
+      auto_refund_orders?: boolean;
     },
     adminKey?: string
   ): Promise<ServiceNotification> =>
@@ -372,6 +373,32 @@ export const api = {
       headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
       body: JSON.stringify(payload),
     }),
+
+  cancelPaymentOrder: (
+    orderCode: string,
+    payload: { reason: string; refund_upi_id?: string }
+  ): Promise<PaymentOrder> =>
+    apiFetch<PaymentOrder>(
+      `/payments/orders/${encodeURIComponent(orderCode)}/cancel`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  refundPaymentOrder: (
+    orderCode: string,
+    payload: { refund_utr?: string; refund_amount_inr?: number; reason?: string },
+    adminKey?: string
+  ): Promise<AdminPaymentOrder> =>
+    apiFetch<AdminPaymentOrder>(
+      `/admin/payments/orders/${encodeURIComponent(orderCode)}/refund`,
+      {
+        method: "POST",
+        headers: { "X-Admin-Key": adminKey ?? getStoredAdminKey() },
+        body: JSON.stringify(payload),
+      }
+    ),
 
   resolveAdminNotification: (
     notifId: number,

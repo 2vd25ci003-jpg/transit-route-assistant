@@ -260,7 +260,14 @@ export interface PaymentOrder {
   passengers?: number;
   itinerary_summary?: string | null;
   demo_charge_applied?: boolean;
-  status: "CREATED" | "PENDING_VERIFICATION" | "PAID" | "REJECTED" | "EXPIRED";
+  status:
+    | "CREATED"
+    | "PENDING_VERIFICATION"
+    | "PAID"
+    | "REJECTED"
+    | "EXPIRED"
+    | "CANCELLED"
+    | "REFUNDED";
   payment_mode: "demo" | "upi_qr";
   payee_name: string;
   masked_upi_id: string;
@@ -273,6 +280,12 @@ export interface PaymentOrder {
   expires_at: string;
   paid_at: string | null;
   seconds_remaining: number;
+  refund_status?: "REQUESTED" | "REFUNDED" | null;
+  refund_amount_inr?: number | null;
+  refund_reason?: string | null;
+  refund_utr?: string | null;
+  cancelled_at?: string | null;
+  refunded_at?: string | null;
   issued_pass: TransitPass | null;
 }
 
@@ -298,13 +311,27 @@ export interface AdminPaymentOrder {
   category?: string;
   passengers?: number;
   itinerary_summary?: string | null;
-  status: "CREATED" | "PENDING_VERIFICATION" | "PAID" | "REJECTED" | "EXPIRED";
+  status:
+    | "CREATED"
+    | "PENDING_VERIFICATION"
+    | "PAID"
+    | "REJECTED"
+    | "EXPIRED"
+    | "CANCELLED"
+    | "REFUNDED";
   payment_mode: string;
   utr: string | null;
   rejection_reason: string | null;
   created_at: string;
   expires_at: string;
   paid_at: string | null;
+  refund_status?: "REQUESTED" | "REFUNDED" | null;
+  refund_amount_inr?: number | null;
+  refund_reason?: string | null;
+  refund_upi_id?: string | null;
+  refund_utr?: string | null;
+  cancelled_at?: string | null;
+  refunded_at?: string | null;
 }
 
 export interface PassVerifyResult {
@@ -323,7 +350,13 @@ export interface ServiceNotification {
   id: number;
   title: string;
   message: string;
-  notif_type: "breakdown" | "delay" | "diversion" | "info";
+  notif_type:
+    | "breakdown"
+    | "accident"
+    | "delay"
+    | "diversion"
+    | "info"
+    | "refund";
   route_id?: number | null;
   active: number;
   created_at: string;
@@ -333,6 +366,9 @@ export interface PaymentsLedger {
   today_collected_inr: number;
   paid_orders_count: number;
   pending_count: number;
+  refund_pending_count?: number;
+  refunded_count?: number;
+  refunded_inr?: number;
   total_orders_count: number;
   orders: AdminPaymentOrder[];
 }

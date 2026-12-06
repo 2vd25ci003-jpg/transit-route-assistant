@@ -403,6 +403,12 @@ class PaymentOrderOut(BaseModel):
     expires_at: datetime
     paid_at: datetime | None = None
     seconds_remaining: int = 0
+    refund_status: str | None = None
+    refund_amount_inr: int | None = None
+    refund_reason: str | None = None
+    refund_utr: str | None = None
+    cancelled_at: datetime | None = None
+    refunded_at: datetime | None = None
     issued_pass: TransitPassOut | None = None
 
 
@@ -425,6 +431,28 @@ class AdminOrderOut(BaseModel):
     created_at: datetime
     expires_at: datetime
     paid_at: datetime | None = None
+    refund_status: str | None = None
+    refund_amount_inr: int | None = None
+    refund_reason: str | None = None
+    refund_upi_id: str | None = None
+    refund_utr: str | None = None
+    cancelled_at: datetime | None = None
+    refunded_at: datetime | None = None
+
+
+class CancelOrderRequest(BaseModel):
+    """Passenger request to cancel a paid booking and request a refund."""
+
+    reason: str = Field("Passenger requested cancellation", min_length=2, max_length=200)
+    refund_upi_id: str | None = Field(None, max_length=120)
+
+
+class AdminRefundRequest(BaseModel):
+    """Operator request to process/issue a refund for a paid or cancelled order."""
+
+    refund_utr: str | None = Field(None, max_length=60)
+    refund_amount_inr: int | None = Field(None, ge=1)
+    reason: str | None = Field(None, max_length=200)
 
 
 class AdminRejectRequest(BaseModel):
@@ -452,6 +480,9 @@ class PaymentsLedgerOut(BaseModel):
     today_collected_inr: int
     paid_orders_count: int
     pending_count: int
+    refund_pending_count: int = 0
+    refunded_count: int = 0
+    refunded_inr: int = 0
     total_orders_count: int
     orders: list[AdminOrderOut]
 
@@ -476,8 +507,9 @@ class NotificationCreateRequest(BaseModel):
 
     title: str = Field(..., min_length=2, max_length=120)
     message: str = Field(..., min_length=2, max_length=400)
-    notif_type: Literal["breakdown", "delay", "diversion", "info"] = "info"
+    notif_type: Literal["breakdown", "accident", "delay", "diversion", "info", "refund"] = "info"
     route_id: int | None = None
+    auto_refund_orders: bool = False
 
 
 class NotificationOut(BaseModel):

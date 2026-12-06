@@ -36,6 +36,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                     ("passengers", "INTEGER DEFAULT 1 NOT NULL"),
                     ("calculated_fare_inr", "INTEGER DEFAULT 1 NOT NULL"),
                     ("itinerary_json", "VARCHAR"),
+                    ("refund_status", "VARCHAR"),
+                    ("refund_amount_inr", "INTEGER"),
+                    ("refund_reason", "VARCHAR"),
+                    ("refund_upi_id", "VARCHAR"),
+                    ("refund_utr", "VARCHAR"),
+                    ("cancelled_at", "DATETIME"),
+                    ("refunded_at", "DATETIME"),
                 ],
             ),
             (

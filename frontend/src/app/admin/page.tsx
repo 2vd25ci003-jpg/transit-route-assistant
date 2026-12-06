@@ -75,12 +75,14 @@ export default function AdminDashboardPage() {
   const [activeNotifs, setActiveNotifs] = useState<ServiceNotification[]>([]);
   const [notifRouteId, setNotifRouteId] = useState<number | "">("");
   const [notifType, setNotifType] = useState<
-    "breakdown" | "delay" | "diversion" | "info"
+    "breakdown" | "accident" | "delay" | "diversion" | "info"
   >("breakdown");
   const [notifTitle, setNotifTitle] = useState<string>("");
   const [notifMessage, setNotifMessage] = useState<string>("");
+  const [notifAutoRefund, setNotifAutoRefund] = useState<boolean>(true);
   const [notifSending, setNotifSending] = useState<boolean>(false);
   const [notifStatusMsg, setNotifStatusMsg] = useState<string | null>(null);
+  const [refundUtrInput, setRefundUtrInput] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
   async function loadDashboard(keyOverride?: string) {
@@ -391,23 +393,34 @@ export default function AdminDashboardPage() {
     }
   }
 
-  function applyNotifPreset(preset: "breakdown" | "delay" | "diversion") {
+  function applyNotifPreset(
+    preset: "breakdown" | "accident" | "delay" | "diversion"
+  ) {
     setNotifType(preset);
     if (preset === "breakdown") {
       setNotifTitle("Bus Breakdown Reported");
       setNotifMessage(
-        "A bus on this corridor experienced a mechanical breakdown. A replacement bus is being dispatched."
+        "A bus on this corridor experienced a mechanical breakdown. Affected orders are delayed/cancelled and your amount will be refunded."
       );
+      setNotifAutoRefund(true);
+    } else if (preset === "accident") {
+      setNotifTitle("Bus Accident / Emergency Incident");
+      setNotifMessage(
+        "Service suspended due to a bus accident on this route. Your order has been cancelled and your full amount will be refunded."
+      );
+      setNotifAutoRefund(true);
     } else if (preset === "delay") {
       setNotifTitle("Heavy Traffic Delay");
       setNotifMessage(
         "Buses are running 8-12 minutes behind schedule due to road congestion."
       );
+      setNotifAutoRefund(false);
     } else {
       setNotifTitle("Temporary Route Diversion");
       setNotifMessage(
         "Bus route temporarily diverted via alternate arterial road due to civic works."
       );
+      setNotifAutoRefund(false);
     }
   }
 
@@ -425,20 +438,43 @@ export default function AdminDashboardPage() {
           message: notifMessage.trim(),
           notif_type: notifType,
           route_id: notifRouteId === "" ? null : Number(notifRouteId),
+          auto_refund_orders:
+            notifAutoRefund &&
+            (notifType === "breakdown" || notifType === "accident"),
         },
         adminKey
       );
       setNotifTitle("");
       setNotifMessage("");
       setNotifStatusMsg("Notification broadcasted to all passengers.");
-      const updated = await api.getNotifications().catch(() => []);
-      setActiveNotifs(updated);
+      await loadDashboard();
     } catch (err) {
       setNotifStatusMsg(
         err instanceof Error ? err.message : "Failed to send notification"
       );
     } finally {
       setNotifSending(false);
+    }
+  }
+
+  async function handleRefundOrder(orderCode: string) {
+    try {
+      setPayActionLoading(orderCode);
+      await api.refundPaymentOrder(
+        orderCode,
+        {
+          refund_utr: refundUtrInput.trim() || undefined,
+        },
+        adminKey
+      );
+      setRefundUtrInput("");
+      await loadDashboard();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to process refund"
+      );
+    } finally {
+      setPayActionLoading(null);
     }
   }
 
@@ -1364,6 +1400,13 @@ export default function AdminDashboardPage() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => applyNotifPreset("accident")}
+                  className="px-2.5 py-1 rounded-full bg-error/25 text-error font-semibold hover:opacity-85"
+                >
+                  Preset: Accident
+                </button>
+                <button
+                  type="button"
                   onClick={() => applyNotifPreset("delay")}
                   className="px-2.5 py-1 rounded-full bg-tertiary/15 text-tertiary font-semibold hover:opacity-85"
                 >
@@ -1406,6 +1449,7 @@ export default function AdminDashboardPage() {
                       setNotifType(
                         e.target.value as
                           | "breakdown"
+                          | "accident"
                           | "delay"
                           | "diversion"
                           | "info"
@@ -1414,6 +1458,7 @@ export default function AdminDashboardPage() {
                     className="bg-surface-container text-on-surface rounded-lg px-2.5 py-2"
                   >
                     <option value="breakdown">Bus Breakdown</option>
+                    <option value="accident">Bus Accident</option>
                     <option value="delay">Traffic Delay</option>
                     <option value="diversion">Route Diversion</option>
                     <option value="info">Service Info</option>
@@ -1433,6 +1478,19 @@ export default function AdminDashboardPage() {
                   placeholder="Describe what happened to the bus and alternative advice for passengers..."
                   className="bg-surface-container text-on-surface rounded-lg px-3 py-2 resize-none"
                 />
+                {(notifType === "breakdown" || notifType === "accident") && (
+                  <label className="flex items-center gap-2 text-on-surface-variant cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={notifAutoRefund}
+                      onChange={(e) => setNotifAutoRefund(e.target.checked)}
+                      className="rounded"
+                    />
+                    <span>
+                      Auto-cancel active paid orders &amp; initiate passenger refund
+                    </span>
+                  </label>
+                )}
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
@@ -1531,7 +1589,7 @@ export default function AdminDashboardPage() {
               </div>
 
               {paymentsLedger && (
-                <div className="grid grid-cols-3 gap-3 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
                   <div className="bg-surface-container p-3 rounded-lg">
                     <div className="text-on-surface-variant">Today Collected</div>
                     <div className="text-lg font-bold text-primary font-mono">
@@ -1550,19 +1608,46 @@ export default function AdminDashboardPage() {
                       {paymentsLedger.pending_count}
                     </div>
                   </div>
+                  <div className="bg-surface-container p-3 rounded-lg">
+                    <div className="text-on-surface-variant">Refund Pending</div>
+                    <div className="text-lg font-bold text-tertiary font-mono">
+                      {paymentsLedger.refund_pending_count ?? 0}
+                    </div>
+                  </div>
+                  <div className="bg-surface-container p-3 rounded-lg">
+                    <div className="text-on-surface-variant">Refunded</div>
+                    <div className="text-lg font-bold text-error font-mono">
+                      ₹{paymentsLedger.refunded_inr ?? 0} (
+                      {paymentsLedger.refunded_count ?? 0})
+                    </div>
+                  </div>
                 </div>
               )}
 
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-on-surface-variant shrink-0">
-                  Reject reason:
-                </span>
-                <input
-                  type="text"
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  className="flex-1 h-9 px-2.5 rounded-lg bg-surface-container-lowest border border-white/10 text-on-surface"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-on-surface-variant shrink-0">
+                    Reject reason:
+                  </span>
+                  <input
+                    type="text"
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    className="flex-1 h-9 px-2.5 rounded-lg bg-surface-container-lowest border border-white/10 text-on-surface"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-on-surface-variant shrink-0">
+                    Refund UTR/Ref:
+                  </span>
+                  <input
+                    type="text"
+                    value={refundUtrInput}
+                    onChange={(e) => setRefundUtrInput(e.target.value)}
+                    placeholder="Optional (auto-generates if blank)"
+                    className="flex-1 h-9 px-2.5 rounded-lg bg-surface-container-lowest border border-white/10 text-on-surface"
+                  />
+                </div>
               </div>
 
               <div className="flex flex-col gap-2 max-h-72 overflow-y-auto">
@@ -1608,6 +1693,14 @@ export default function AdminDashboardPage() {
                             {o.passengers ?? 1} pax)
                           </div>
                         )}
+                        {(o.status === "CANCELLED" || o.status === "REFUNDED") && (
+                          <div className="text-[11px] text-tertiary font-mono">
+                            Refund: ₹{o.refund_amount_inr ?? o.amount_inr} •{" "}
+                            {o.refund_reason ?? "Cancelled"}
+                            {o.refund_upi_id ? ` • UPI: ${o.refund_upi_id}` : ""}
+                            {o.refund_utr ? ` • Ref: ${o.refund_utr}` : ""}
+                          </div>
+                        )}
                       </div>
 
                       {o.status === "PENDING_VERIFICATION" && (
@@ -1627,6 +1720,20 @@ export default function AdminDashboardPage() {
                             className="px-3 py-1.5 rounded-lg bg-tertiary text-on-tertiary font-semibold hover:opacity-90 disabled:opacity-50"
                           >
                             Reject
+                          </button>
+                        </div>
+                      )}
+                      {(o.status === "PAID" || o.status === "CANCELLED") && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={payActionLoading === o.order_code}
+                            onClick={() => handleRefundOrder(o.order_code)}
+                            className="px-3 py-1.5 rounded-lg bg-error text-on-error font-semibold hover:opacity-90 disabled:opacity-50"
+                          >
+                            {o.status === "CANCELLED"
+                              ? "Process Refund"
+                              : "Issue Refund"}
                           </button>
                         </div>
                       )}

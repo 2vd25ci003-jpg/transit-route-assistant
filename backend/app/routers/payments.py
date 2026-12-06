@@ -27,6 +27,7 @@ from app.config import (
 from app.database import get_db
 from app.models import PaymentOrder, TransitPass
 from app.schemas import (
+    CancelOrderRequest,
     CreateOrderRequest,
     FareCalculateRequest,
     PassVerifyOut,
@@ -261,6 +262,12 @@ def serialize_order(order: PaymentOrder) -> PaymentOrderOut:
         expires_at=order.expires_at,
         paid_at=order.paid_at,
         seconds_remaining=secs_left,
+        refund_status=order.refund_status,
+        refund_amount_inr=order.refund_amount_inr,
+        refund_reason=order.refund_reason,
+        refund_utr=order.refund_utr,
+        cancelled_at=order.cancelled_at,
+        refunded_at=order.refunded_at,
         issued_pass=pass_out,
     )
 
@@ -489,6 +496,42 @@ def submit_utr(
     return serialize_order(order)
 
 
+@router.post("/orders/{order_code}/cancel", response_model=PaymentOrderOut)
+def cancel_payment_order(
+    order_code: str,
+    payload: CancelOrderRequest | None = None,
+    db: Session = Depends(get_db),
+) -> PaymentOrderOut:
+    """Cancel a PAID booking and initiate a refund request."""
+    order = (
+        db.query(PaymentOrder)
+        .filter(PaymentOrder.order_code == order_code)
+        .first()
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status in ("CANCELLED", "REFUNDED"):
+        return serialize_order(order)
+
+    if order.status != "PAID":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Only paid bookings can be cancelled (current state: {order.status})",
+        )
+
+    req = payload or CancelOrderRequest()
+    order.status = "CANCELLED"
+    order.refund_status = "REQUESTED"
+    order.refund_amount_inr = order.amount_inr
+    order.refund_reason = req.reason.strip()
+    order.refund_upi_id = (req.refund_upi_id or "").strip() or None
+    order.cancelled_at = datetime.utcnow()
+    db.commit()
+    db.refresh(order)
+    return serialize_order(order)
+
+
 @router.get("/passes/verify", response_model=PassVerifyOut)
 def verify_pass_endpoint(
     token: str = Query(..., description="Signed pass QR JSON token or PASS-XXXXXXXX code"),
@@ -504,5 +547,25 @@ def verify_pass_endpoint(
         )
         if p is None:
             return PassVerifyOut(valid=False, reason="Pass code not found")
+        if p.order and p.order.status in ("CANCELLED", "REFUNDED"):
+            return PassVerifyOut(
+                valid=False,
+                reason="Pass cancelled / refunded",
+                pass_code=p.pass_code,
+            )
         return verify_pass_token(p.qr_payload)
-    return verify_pass_token(clean)
+
+    res = verify_pass_token(clean)
+    if res.valid and res.pass_code:
+        p = (
+            db.query(TransitPass)
+            .filter(TransitPass.pass_code == res.pass_code)
+            .first()
+        )
+        if p is not None and p.order and p.order.status in ("CANCELLED", "REFUNDED"):
+            return PassVerifyOut(
+                valid=False,
+                reason="Pass cancelled / refunded",
+                pass_code=res.pass_code,
+            )
+    return res

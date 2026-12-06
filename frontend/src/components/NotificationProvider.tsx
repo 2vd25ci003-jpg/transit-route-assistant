@@ -15,8 +15,10 @@ export type AppNotifType =
   | "bus_arriving"
   | "bus_arrived"
   | "breakdown"
+  | "accident"
   | "delay"
   | "diversion"
+  | "refund"
   | "info";
 
 export interface AppNotification {
@@ -145,9 +147,13 @@ export function NotificationProvider({
         >
           {toasts.map((toast) => {
             const isAlert =
-              toast.type === "breakdown" || toast.type === "delay";
+              toast.type === "breakdown" ||
+              toast.type === "accident" ||
+              toast.type === "delay";
             const isSuccess =
-              toast.type === "order_confirmed" || toast.type === "bus_arrived";
+              toast.type === "order_confirmed" ||
+              toast.type === "bus_arrived" ||
+              toast.type === "refund";
             const borderCls = isAlert
               ? "border-tertiary/50"
               : isSuccess
@@ -156,7 +162,9 @@ export function NotificationProvider({
             const iconName =
               toast.type === "order_confirmed"
                 ? "check_circle"
-                : toast.type === "breakdown"
+                : toast.type === "refund"
+                ? "currency_rupee"
+                : toast.type === "breakdown" || toast.type === "accident"
                 ? "warning"
                 : toast.type === "bus_arrived" || toast.type === "bus_arriving"
                 ? "directions_bus"
