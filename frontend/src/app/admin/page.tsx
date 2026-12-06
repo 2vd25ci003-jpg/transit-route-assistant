@@ -90,6 +90,10 @@ export default function AdminDashboardPage() {
   const [modalUpiInput, setModalUpiInput] = useState<string>("");
   const [modalUtrInput, setModalUtrInput] = useState<string>("");
   const [refundQrDataUrl, setRefundQrDataUrl] = useState<string>("");
+  const [txFilter, setTxFilter] = useState<
+    "ALL" | "PENDING_VERIFICATION" | "PAID" | "CANCELLED" | "REFUNDED"
+  >("ALL");
+  const [txSearch, setTxSearch] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
   const activeRefundUpiUri = (() => {
@@ -1688,13 +1692,63 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 max-h-72 overflow-y-auto">
-                {(paymentsLedger?.orders ?? []).length === 0 ? (
-                  <div className="p-4 rounded-xl bg-surface-container text-xs text-on-surface-variant">
-                    No UPI payment orders yet.
-                  </div>
-                ) : (
-                  (paymentsLedger?.orders ?? []).map((o) => (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ["ALL", "All"],
+                      ["PENDING_VERIFICATION", "Pending Verify"],
+                      ["PAID", "Paid"],
+                      ["CANCELLED", "Refund Pending"],
+                      ["REFUNDED", "Refunded"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setTxFilter(val)}
+                      className={`px-2.5 py-1 rounded-full font-semibold transition-colors ${
+                        txFilter === val
+                          ? "bg-primary text-on-primary"
+                          : "bg-surface-container text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={txSearch}
+                  onChange={(e) => setTxSearch(e.target.value)}
+                  placeholder="Search Order ID, UTR, Refund UTR, Route..."
+                  className="h-8 px-3 rounded-lg bg-surface-container-lowest border border-white/10 text-on-surface w-full sm:w-64"
+                />
+              </div>
+
+              <div className="flex flex-col gap-2 max-h-96 overflow-y-auto pr-1">
+                {(() => {
+                  const q = txSearch.trim().toLowerCase();
+                  const filtered = (paymentsLedger?.orders ?? []).filter((o) => {
+                    if (txFilter !== "ALL" && o.status !== txFilter) return false;
+                    if (!q) return true;
+                    return (
+                      o.order_code.toLowerCase().includes(q) ||
+                      (o.utr ?? "").toLowerCase().includes(q) ||
+                      (o.refund_utr ?? "").toLowerCase().includes(q) ||
+                      (o.refund_upi_id ?? "").toLowerCase().includes(q) ||
+                      o.item_label.toLowerCase().includes(q) ||
+                      (o.itinerary_summary ?? "").toLowerCase().includes(q)
+                    );
+                  });
+                  if (filtered.length === 0) {
+                    return (
+                      <div className="p-4 rounded-xl bg-surface-container text-xs text-on-surface-variant">
+                        No matching transactions found.
+                      </div>
+                    );
+                  }
+                  return filtered.map((o) => (
                     <div
                       key={o.order_code}
                       className="p-3 rounded-xl bg-surface-container flex flex-wrap items-center justify-between gap-2 text-xs"
@@ -1776,8 +1830,8 @@ export default function AdminDashboardPage() {
                         </div>
                       )}
                     </div>
-                  ))
-                )}
+                  ));
+                })()}
               </div>
             </div>
 

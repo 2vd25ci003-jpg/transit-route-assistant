@@ -428,6 +428,24 @@ def create_payment_order(
     return serialize_order(order)
 
 
+@router.get("/orders", response_model=list[PaymentOrderOut])
+def list_payment_orders(
+    codes: str | None = Query(None, description="Optional comma-separated order codes"),
+    limit: int = Query(25, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> list[PaymentOrderOut]:
+    """List recent passenger payment orders (safely masked) for transaction history."""
+    q = db.query(PaymentOrder).order_by(PaymentOrder.created_at.desc())
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        if code_list:
+            q = q.filter(PaymentOrder.order_code.in_(code_list))
+    orders = q.limit(limit).all()
+    for o in orders:
+        refresh_order_expiry(o, db)
+    return [serialize_order(o) for o in orders]
+
+
 @router.get("/orders/{order_code}", response_model=PaymentOrderOut)
 def get_payment_order(
     order_code: str,

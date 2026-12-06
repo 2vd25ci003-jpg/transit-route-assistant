@@ -67,7 +67,44 @@ function PayContent() {
   );
   const [cancelUpi, setCancelUpi] = useState<string>("");
   const [cancelBusy, setCancelBusy] = useState<boolean>(false);
+  const [orderHistory, setOrderHistory] = useState<PaymentOrder[]>([]);
+  const [historyLoading, setHistoryLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  const loadHistory = useCallback(async (extraCode?: string) => {
+    try {
+      setHistoryLoading(true);
+      let saved: string[] = [];
+      try {
+        const raw = window.localStorage.getItem("transit_order_history");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) saved = parsed.map(String);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      if (extraCode && !saved.includes(extraCode)) {
+        saved = [extraCode, ...saved].slice(0, 30);
+        try {
+          window.localStorage.setItem(
+            "transit_order_history",
+            JSON.stringify(saved)
+          );
+        } catch {
+          // ignore
+        }
+      }
+      const list = await api.getPaymentOrderHistory(
+        saved.length > 0 ? saved : undefined
+      );
+      setOrderHistory(list);
+    } catch {
+      // ignore transient history errors
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
 
   const loadConfig = useCallback(async () => {
     try {
@@ -100,6 +137,7 @@ function PayContent() {
 
   useEffect(() => {
     loadConfig();
+    loadHistory();
     if (!hasItinerary) {
       const savedCode = window.sessionStorage.getItem("transit_active_order");
       if (savedCode) {
@@ -112,7 +150,13 @@ function PayContent() {
           .catch(() => window.sessionStorage.removeItem("transit_active_order"));
       }
     }
-  }, [loadConfig, hasItinerary]);
+  }, [loadConfig, loadHistory, hasItinerary]);
+
+  useEffect(() => {
+    if (order?.order_code) {
+      loadHistory(order.order_code);
+    }
+  }, [order?.order_code, order?.status, loadHistory]);
 
   useEffect(() => {
     if (!order) {
@@ -942,6 +986,129 @@ function PayContent() {
             </button>
           </GlassCard>
         )}
+
+        {/* Customer Transaction & Order History */}
+        <GlassCard enableTilt={false} className="p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-on-surface">
+                {locale === "kn"
+                  ? "ವಹಿವಾಟು ಮತ್ತು ಆರ್ಡರ್ ಇತಿಹಾಸ"
+                  : "Transaction & Order History"}
+              </h2>
+              <p className="text-[11px] text-on-surface-variant">
+                {locale === "kn"
+                  ? "ನಿಮ್ಮ ಎಲ್ಲಾ ಟಿಕೆಟ್ ಪಾವತಿಗಳು ಮತ್ತು ಮರುಪಾವತಿ ವಿವರಗಳು"
+                  : "All your ticket payments, UTRs, pass codes & refund details"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadHistory()}
+              className="px-2.5 py-1 rounded-lg bg-surface-container text-[11px] font-semibold text-on-surface-variant hover:text-on-surface"
+            >
+              {historyLoading ? "..." : "Refresh"}
+            </button>
+          </div>
+
+          {orderHistory.length === 0 ? (
+            <div className="p-3 rounded-xl bg-surface-container text-xs text-on-surface-variant">
+              {locale === "kn"
+                ? "ಇನ್ನೂ ಯಾವುದೇ ವಹಿವಾಟುಗಳಿಲ್ಲ."
+                : "No transactions yet."}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2 max-h-96 overflow-y-auto pr-1">
+              {orderHistory.map((item) => (
+                <div
+                  key={item.order_code}
+                  className="p-3 rounded-xl bg-surface-container flex flex-col gap-1.5 text-xs border border-white/5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-on-surface">
+                        {item.order_code}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          item.status === "PAID"
+                            ? "bg-primary/20 text-primary"
+                            : item.status === "REFUNDED"
+                            ? "bg-primary/15 text-primary"
+                            : item.status === "CANCELLED"
+                            ? "bg-error/15 text-error"
+                            : item.status === "PENDING_VERIFICATION"
+                            ? "bg-secondary/20 text-secondary"
+                            : "bg-tertiary/20 text-tertiary"
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-primary">
+                        ₹{item.amount_inr}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrder(item);
+                          setSecondsLeft(item.seconds_remaining);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-surface-container-high text-[11px] font-semibold text-on-surface hover:bg-surface-bright"
+                      >
+                        View
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] text-on-surface">
+                    {item.item_label}
+                    {item.itinerary_summary ? ` • ${item.itinerary_summary}` : ""}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-0.5 text-[11px] text-on-surface-variant font-mono">
+                    <span>
+                      Fare: ₹{item.calculated_fare_inr} ({item.category},{" "}
+                      {item.passengers} pax)
+                    </span>
+                    <span>
+                      UTR: {item.utr_last4 ? `****${item.utr_last4}` : "—"}
+                    </span>
+                    <span>
+                      Created:{" "}
+                      {new Date(item.created_at + "Z").toLocaleString()}
+                    </span>
+                    {item.paid_at && (
+                      <span>
+                        Paid: {new Date(item.paid_at + "Z").toLocaleTimeString()}
+                      </span>
+                    )}
+                    {item.issued_pass && (
+                      <span className="text-primary">
+                        Pass: {item.issued_pass.pass_code}
+                      </span>
+                    )}
+                  </div>
+
+                  {(item.status === "CANCELLED" || item.status === "REFUNDED") && (
+                    <div className="text-[11px] text-tertiary font-mono bg-tertiary/10 px-2.5 py-1.5 rounded-lg">
+                      Refund: ₹{item.refund_amount_inr ?? item.amount_inr} •{" "}
+                      {item.refund_reason ?? "Cancelled"}
+                      {item.refund_utr ? ` • Ref: ${item.refund_utr}` : ""}
+                      {item.refunded_at
+                        ? ` • Refunded at ${new Date(
+                            item.refunded_at + "Z"
+                          ).toLocaleTimeString()}`
+                        : ""}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </GlassCard>
       </main>
 
       <Footer />

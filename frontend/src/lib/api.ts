@@ -286,6 +286,14 @@ export const api = {
   getPaymentOrder: (orderCode: string): Promise<PaymentOrder> =>
     apiFetch<PaymentOrder>(`/payments/orders/${encodeURIComponent(orderCode)}`),
 
+  getPaymentOrderHistory: (codes?: string[]): Promise<PaymentOrder[]> => {
+    const qs =
+      codes && codes.length > 0
+        ? `?codes=${encodeURIComponent(codes.join(","))}`
+        : "";
+    return apiFetch<PaymentOrder[]>(`/payments/orders${qs}`);
+  },
+
   submitOrderUtr: (orderCode: string, utr: string): Promise<PaymentOrder> =>
     apiFetch<PaymentOrder>(
       `/payments/orders/${encodeURIComponent(orderCode)}/submit-utr`,

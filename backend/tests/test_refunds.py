@@ -102,3 +102,20 @@ def test_accident_incident_auto_cancels_paid_orders_and_notifies(client):
     assert updated["status"] == "CANCELLED"
     assert updated["refund_status"] == "REQUESTED"
     assert "accident" in updated["refund_reason"].lower()
+
+
+def test_passenger_order_history_endpoint(client):
+    paid = _create_paid_order(client, "k-history-1", "888811112222")
+    code = paid["order_code"]
+
+    all_res = client.get("/payments/orders")
+    assert all_res.status_code == 200
+    items = all_res.json()
+    assert any(item["order_code"] == code for item in items)
+
+    filtered_res = client.get("/payments/orders", params={"codes": code})
+    assert filtered_res.status_code == 200
+    filtered = filtered_res.json()
+    assert len(filtered) == 1
+    assert filtered[0]["order_code"] == code
+    assert filtered[0]["utr_last4"] == "2222"
