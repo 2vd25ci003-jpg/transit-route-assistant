@@ -1054,6 +1054,8 @@ function PayContent() {
                         onClick={() => {
                           setOrder(item);
                           setSecondsLeft(item.seconds_remaining);
+                          setShowCancelBox(false);
+                          setError(null);
                           window.scrollTo({ top: 0, behavior: "smooth" });
                         }}
                         className="px-2.5 py-1 rounded-lg bg-surface-container-high text-[11px] font-semibold text-on-surface hover:bg-surface-bright"

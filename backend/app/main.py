@@ -41,8 +41,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                     ("refund_reason", "VARCHAR"),
                     ("refund_upi_id", "VARCHAR"),
                     ("refund_utr", "VARCHAR"),
-                    ("cancelled_at", "DATETIME"),
-                    ("refunded_at", "DATETIME"),
+                    ("cancelled_at", "TIMESTAMP"),
+                    ("refunded_at", "TIMESTAMP"),
                 ],
             ),
             (
