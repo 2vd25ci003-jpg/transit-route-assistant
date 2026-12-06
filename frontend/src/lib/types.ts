@@ -329,6 +329,7 @@ export interface AdminPaymentOrder {
   refund_amount_inr?: number | null;
   refund_reason?: string | null;
   refund_upi_id?: string | null;
+  refund_upi_uri?: string | null;
   refund_utr?: string | null;
   cancelled_at?: string | null;
   refunded_at?: string | null;

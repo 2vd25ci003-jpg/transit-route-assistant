@@ -435,6 +435,7 @@ class AdminOrderOut(BaseModel):
     refund_amount_inr: int | None = None
     refund_reason: str | None = None
     refund_upi_id: str | None = None
+    refund_upi_uri: str | None = None
     refund_utr: str | None = None
     cancelled_at: datetime | None = None
     refunded_at: datetime | None = None

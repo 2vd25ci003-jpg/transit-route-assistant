@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import QRCode from "qrcode";
 import { HelpPopover } from "@/components/HelpPopover";
 import { KpiCard } from "@/components/KpiCard";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@/lib/tourSteps";
 import type {
   AdminAnalytics,
+  AdminPaymentOrder,
   BenchmarkResults,
   FareConfig,
   ForecastResponse,
@@ -83,7 +85,34 @@ export default function AdminDashboardPage() {
   const [notifSending, setNotifSending] = useState<boolean>(false);
   const [notifStatusMsg, setNotifStatusMsg] = useState<string | null>(null);
   const [refundUtrInput, setRefundUtrInput] = useState<string>("");
+  const [refundModalOrder, setRefundModalOrder] =
+    useState<AdminPaymentOrder | null>(null);
+  const [modalUpiInput, setModalUpiInput] = useState<string>("");
+  const [modalUtrInput, setModalUtrInput] = useState<string>("");
+  const [refundQrDataUrl, setRefundQrDataUrl] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
+
+  const activeRefundUpiUri = (() => {
+    if (!refundModalOrder) return "";
+    const upi = modalUpiInput.trim();
+    if (!upi || !upi.includes("@")) return "";
+    const amt = refundModalOrder.refund_amount_inr ?? refundModalOrder.amount_inr;
+    const pa = encodeURIComponent(upi);
+    const pn = encodeURIComponent("TransitAI Passenger Refund");
+    const tn = encodeURIComponent(`REFUND-${refundModalOrder.order_code}`);
+    const tr = encodeURIComponent(`RFND-${refundModalOrder.order_code}`);
+    return `upi://pay?pa=${pa}&pn=${pn}&am=${amt}&cu=INR&tn=${tn}&tr=${tr}`;
+  })();
+
+  useEffect(() => {
+    if (!activeRefundUpiUri) {
+      setRefundQrDataUrl("");
+      return;
+    }
+    QRCode.toDataURL(activeRefundUpiUri, { width: 220, margin: 2 })
+      .then(setRefundQrDataUrl)
+      .catch(() => setRefundQrDataUrl(""));
+  }, [activeRefundUpiUri]);
 
   async function loadDashboard(keyOverride?: string) {
     const activeKey = keyOverride ?? adminKey;
@@ -457,17 +486,26 @@ export default function AdminDashboardPage() {
     }
   }
 
-  async function handleRefundOrder(orderCode: string) {
+  function openRefundModal(order: AdminPaymentOrder) {
+    setRefundModalOrder(order);
+    setModalUpiInput(order.refund_upi_id ?? "");
+    setModalUtrInput(refundUtrInput);
+  }
+
+  async function handleRefundOrder(orderCode: string, customUtr?: string) {
     try {
       setPayActionLoading(orderCode);
+      const utrToSend = (customUtr ?? refundUtrInput).trim() || undefined;
       await api.refundPaymentOrder(
         orderCode,
         {
-          refund_utr: refundUtrInput.trim() || undefined,
+          refund_utr: utrToSend,
         },
         adminKey
       );
       setRefundUtrInput("");
+      setModalUtrInput("");
+      setRefundModalOrder(null);
       await loadDashboard();
     } catch (err) {
       setError(
@@ -1728,11 +1766,11 @@ export default function AdminDashboardPage() {
                           <button
                             type="button"
                             disabled={payActionLoading === o.order_code}
-                            onClick={() => handleRefundOrder(o.order_code)}
+                            onClick={() => openRefundModal(o)}
                             className="px-3 py-1.5 rounded-lg bg-error text-on-error font-semibold hover:opacity-90 disabled:opacity-50"
                           >
                             {o.status === "CANCELLED"
-                              ? "Process Refund"
+                              ? "Pay & Refund (UPI)"
                               : "Issue Refund"}
                           </button>
                         </div>
@@ -2057,6 +2095,112 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
             </section>
+          )}
+
+          {/* Real UPI Refund Modal */}
+          {refundModalOrder && (
+            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="w-full max-w-md bg-surface-container-low border border-white/10 rounded-2xl p-5 flex flex-col gap-4 shadow-2xl text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold text-on-surface">
+                      Real UPI Refund — {refundModalOrder.order_code}
+                    </h3>
+                    <p className="text-on-surface-variant mt-0.5">
+                      Scan or open in your UPI app to transfer{" "}
+                      <span className="font-mono font-bold text-primary">
+                        ₹
+                        {refundModalOrder.refund_amount_inr ??
+                          refundModalOrder.amount_inr}
+                      </span>{" "}
+                      to the passenger, then enter the Refund UTR.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRefundModalOrder(null)}
+                    className="px-2 py-1 rounded-lg bg-surface-container text-on-surface-variant hover:text-on-surface"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="font-semibold text-on-surface-variant">
+                    Passenger UPI ID
+                  </label>
+                  <input
+                    type="text"
+                    value={modalUpiInput}
+                    onChange={(e) => setModalUpiInput(e.target.value)}
+                    placeholder="Enter passenger UPI ID (e.g. name@okaxis)"
+                    className="h-9 px-3 rounded-lg bg-surface-container border border-white/10 text-on-surface font-mono"
+                  />
+                </div>
+
+                {activeRefundUpiUri ? (
+                  <div className="flex flex-col items-center gap-3 p-4 rounded-xl bg-surface-container">
+                    {refundQrDataUrl && (
+                      <img
+                        src={refundQrDataUrl}
+                        alt="Passenger UPI Refund QR"
+                        className="w-44 h-44 rounded-xl bg-white p-2"
+                      />
+                    )}
+                    <a
+                      href={activeRefundUpiUri}
+                      className="w-full min-h-[40px] rounded-xl bg-primary text-on-primary font-semibold flex items-center justify-center gap-2 hover:opacity-90"
+                    >
+                      Open UPI App to Pay ₹
+                      {refundModalOrder.refund_amount_inr ??
+                        refundModalOrder.amount_inr}
+                    </a>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-tertiary/15 border border-tertiary/30 text-tertiary">
+                    Enter a valid passenger UPI ID above to generate the scannable UPI Refund QR &amp; deep link.
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="font-semibold text-on-surface-variant">
+                    Refund UTR / Bank Reference (after paying in UPI app)
+                  </label>
+                  <input
+                    type="text"
+                    value={modalUtrInput}
+                    onChange={(e) => setModalUtrInput(e.target.value)}
+                    placeholder="12-digit UTR (or leave blank for demo ref)"
+                    className="h-9 px-3 rounded-lg bg-surface-container border border-white/10 text-on-surface font-mono"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={payActionLoading === refundModalOrder.order_code}
+                    onClick={() =>
+                      handleRefundOrder(
+                        refundModalOrder.order_code,
+                        modalUtrInput
+                      )
+                    }
+                    className="flex-1 min-h-[40px] rounded-xl bg-error text-on-error font-semibold hover:opacity-90 disabled:opacity-50"
+                  >
+                    {payActionLoading === refundModalOrder.order_code
+                      ? "Processing..."
+                      : "Confirm Refund Completed"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRefundModalOrder(null)}
+                    className="px-4 min-h-[40px] rounded-xl bg-surface-container text-on-surface-variant font-semibold"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
         </main>
       </div>

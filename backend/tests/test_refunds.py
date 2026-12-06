@@ -45,6 +45,13 @@ def test_customer_cancel_invalidates_pass_and_admin_refunds(client):
     assert v2["valid"] is False
     assert "cancelled" in v2["reason"].lower()
 
+    # Admin ledger exposes real UPI deep link for refunding customer
+    ledger_pre = client.get("/admin/payments/orders", headers=headers).json()
+    match = next(o for o in ledger_pre["orders"] if o["order_code"] == code)
+    assert match["refund_upi_id"] == "user@okaxis"
+    assert match["refund_upi_uri"].startswith("upi://pay?pa=user@okaxis")
+    assert "am=1" in match["refund_upi_uri"]
+
     # Admin processes refund
     refund_res = client.post(
         f"/admin/payments/orders/{code}/refund",

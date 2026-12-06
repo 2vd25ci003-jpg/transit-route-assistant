@@ -203,12 +203,21 @@ function PayContent() {
 
   async function handleCancelBooking() {
     if (!order) return;
+    const trimmedUpi = cancelUpi.trim();
+    if (!trimmedUpi || !trimmedUpi.includes("@")) {
+      setError(
+        locale === "kn"
+          ? "ಮರುಪಾವತಿ ಪಡೆಯಲು ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ UPI ID (ಉದಾ: name@okaxis) ನಮೂದಿಸಿ."
+          : "Please enter a valid UPI ID (e.g. name@okaxis) so the operator can send your real UPI refund."
+      );
+      return;
+    }
     try {
       setCancelBusy(true);
       setError(null);
       const updated = await api.cancelPaymentOrder(order.order_code, {
         reason: cancelReason.trim() || "Passenger requested cancellation",
-        refund_upi_id: cancelUpi.trim() || undefined,
+        refund_upi_id: trimmedUpi,
       });
       setOrder(updated);
       setShowCancelBox(false);
@@ -671,8 +680,12 @@ function PayContent() {
                     type="text"
                     value={cancelUpi}
                     onChange={(e) => setCancelUpi(e.target.value)}
-                    placeholder="Your UPI ID for refund (optional, e.g. name@okaxis)"
-                    className="bg-surface-container text-on-surface rounded-lg px-3 py-2"
+                    placeholder={
+                      locale === "kn"
+                        ? "ನಿಮ್ಮ UPI ID (ಉದಾ: name@okaxis) *"
+                        : "Your UPI ID for real refund (e.g. name@okaxis) *"
+                    }
+                    className="bg-surface-container text-on-surface rounded-lg px-3 py-2 border border-white/10"
                   />
                   <div className="flex items-center gap-2">
                     <button

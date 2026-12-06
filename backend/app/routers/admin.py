@@ -39,6 +39,7 @@ from app.routers.payments import (
     _STATIC_QR_PNG,
     _UPLOAD_DIR,
     _itinerary_summary_from_json,
+    build_refund_upi_uri,
     get_static_qr_path,
     refresh_order_expiry,
     sign_pass_data,
@@ -623,6 +624,9 @@ def _to_admin_order_out(o: PaymentOrder) -> AdminOrderOut:
         refund_amount_inr=o.refund_amount_inr,
         refund_reason=o.refund_reason,
         refund_upi_id=o.refund_upi_id,
+        refund_upi_uri=build_refund_upi_uri(
+            o.refund_upi_id, o.order_code, o.refund_amount_inr or o.amount_inr
+        ),
         refund_utr=o.refund_utr,
         cancelled_at=o.cancelled_at,
         refunded_at=o.refunded_at,

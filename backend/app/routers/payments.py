@@ -86,6 +86,19 @@ def build_upi_uri(order_code: str, amount_inr: int) -> str | None:
     return f"upi://pay?pa={pa}&pn={pn}&am={amount_inr}&cu=INR&tn={tn}&tr={tr}"
 
 
+def build_refund_upi_uri(
+    refund_upi_id: str | None, order_code: str, amount_inr: int
+) -> str | None:
+    """Build a standard UPI deep-link URI to refund a passenger's UPI ID."""
+    if not refund_upi_id or "@" not in refund_upi_id:
+        return None
+    pa = quote(refund_upi_id.strip(), safe="@._-")
+    pn = quote("TransitAI Passenger Refund", safe="")
+    tn = quote(f"REFUND-{order_code}", safe="")
+    tr = quote(f"RFND-{order_code}", safe="")
+    return f"upi://pay?pa={pa}&pn={pn}&am={amount_inr}&cu=INR&tn={tn}&tr={tr}"
+
+
 def sign_pass_data(
     pass_code: str,
     order_code: str,
